@@ -88,6 +88,8 @@ Open **Available to claim → Treasury agent → Set payout rule**. Save a minim
 
 Run `npm run treasury:watch` alongside the app to check enabled rules approximately every five minutes, or on the next pass after JarX records a payout receipt. The worker needs the workspace database and Base Sepolia RPC. It uses no signing key or model calls. Rule changes clear the previous recommendation. **Pause monitoring** stops future checks by the worker.
 
+Set an **Ethereum Sepolia recipient** in the same rule to review deliveries from your Base Sepolia wallet. Claim any proceeds held in your vault first. The rule checks the confirmed wallet balance, the maximum Circle fee, and the estimated Base network costs for delivery and any required approval. **Review agent’s delivery** refreshes the rule and fills in the destination and amount. 1Shot shows its actual transaction charge before you approve.
+
 ### Deliver test USDC to Ethereum Sepolia
 
 Open **Cross-chain delivery**. Enter the Ethereum Sepolia recipient and an amount from your Base Sepolia wallet. If your proceeds are in the Base payout vault, claim them into that wallet first. Get a quote to see the maximum Circle fee and minimum the recipient can receive. Review any separate approval or network charge in 1Shot. After an exact allowance approval confirms, refresh the quote and confirm delivery in 1Shot.
@@ -95,6 +97,17 @@ Open **Cross-chain delivery**. Enter the Ethereum Sepolia recipient and an amoun
 JarX uses Circle’s Standard Transfer with Forwarding Service. Standard transfers wait for source finality before Circle submits the destination mint. Refresh the workspace to resume from the saved source receipt, or paste its hash under **Recover a delivery**. JarX shows **Delivered** after matching the attested message and Ethereum Sepolia USDC mint to the original burn. If forwarding stalls, you can finish from the attestation in 1Shot on Ethereum Sepolia or provide the destination receipt hash. [Circle forwarding](https://developers.circle.com/cctp/concepts/forwarding-service)
 
 In the public testnet run, the project wallet burned 1 test USDC and JarX verified a destination credit of 0.939860 test USDC after the Circle fee. [Base Sepolia burn receipt](https://sepolia.basescan.org/tx/0xac6b95a2f10567daad256e4e9e7301718888b077d8504d2894278a271b872909) · [Ethereum Sepolia mint receipt](https://sepolia.etherscan.io/tx/0x609c76620eccccdf8af8f81e1266bd9d87cbdb07a03d8a37bfcd2ae806d1ba9b)
+
+### Authorize automatic delivery on Base Sepolia
+
+1. Save an enabled treasury agent rule for a specific Ethereum Sepolia recipient. Keep the minimum and maximum per payout within your intended spending limit.
+2. Open **Cross-chain delivery → Automatic delivery permission**. Choose a total spending cap and expiry, then select **Authorize in 1Shot**. Once the permission confirms, select **Approve capped USDC in 1Shot**. These are two Base Sepolia transactions. The authorization binds the destination, total spend, expiry and Circle fee ceiling onchain.
+3. The worker checks authorized accounts every five minutes and waits when the amount or estimated total cost falls outside the rule. The project operator pays the source gas. The worker saves the signed transaction before broadcasting and checks its receipt before another submission. JarX records the destination receipt after Circle credits it.
+4. Select **Revoke on Base Sepolia** to stop future execution under that authorization. Transactions already mined continue to settle. **Pause monitoring** pauses the JarX worker's rule while the on-chain grant remains visible until revoked, spent or expired.
+
+The Circle route uses a JarX contract for cumulative limits and 1Shot for the owner approvals. The immutable contract fixes the token, Circle messenger and destination chain. USDC stays in the owner's wallet until each burn. Operators set `JARX_DELIVERY_OPERATOR_PRIVATE_KEY` in the server environment, apply `npm run db:migrate`, and run `npm run delivery:watch`. The key must match the address in the deployment manifest and have Base Sepolia test ETH. To deploy to a fresh environment, build with `forge build`, set `JARX_DELIVERY_OPERATOR_ADDRESS`, and run `npm run deploy:delivery` with the project deployer key. [Base Sepolia deployment](https://sepolia.basescan.org/tx/0xb952acf34cab6f8ae8ca5f6b98747e25399c1db15ac037ba9cc61aa3659646fc)
+
+The public operator test used a 1 test USDC cap and a separately funded operator. The source receipt confirms the Circle burn. Simulations against the deployed contract reverted for a changed recipient, an amount above the remaining cap, and a stale quote. [Authorization receipt](https://sepolia.basescan.org/tx/0x6a7576aa19369b0ac6f17e697636a47960c0c7997e10c6df313b41a48104637a) · [Automatic Base burn](https://sepolia.basescan.org/tx/0x1c39099e2ea6420389ede97bcc218af289bc596258090ccbd627d90ce4627805)
 
 ## Contract verification
 
@@ -107,7 +120,7 @@ forge test --fork-url https://mainnet.base.org --fork-block-number 65610838
 Remove-Item Env:FOUNDRY_PROFILE
 ```
 
-The default suite has five tests covering vault ownership, retrying creation, two-token collection, allowance isolation and rejected deposits. The additional pinned-fork test calls the real Base TJAR factory to create a local jar and releaser. A separate buyer pays the release price. The test checks the vault credit, buyer balance and unselected token left in the jar. All six passed on 3 December 2026. The fork uses isolated fixture tokens and makes no public chain writes.
+The default suite covers vault ownership, retrying creation, fee collection and allowance isolation. The delivery tests exercise the pinned recipient, cumulative cap, fee ceiling, replay protection, expiry and revocation. The additional pinned-fork test calls the real Base TJAR factory to create a local jar and releaser. A separate buyer pays the release price. The test checks the vault credit, buyer balance and unselected token left in the jar. The fork uses isolated fixture tokens and makes no public chain writes.
 
 On 4 December 2026, the production build, type check, contract suite, and database tests passed. A Chrome test with a fixture signer verified retrying a failed signature, private workspace access, saving an address, confirming treasury creation on a local EVM, and reopening the saved receipt. Dhruv confirmed that signing in with the live 1Shot wallet opened his workspace. The Base Sepolia shared factory, upstream jar factory and fee controller were deployed and independently checked against their receipts and bytecode hashes. [Deployment manifest](./deployments/base-sepolia.json) · [1Shot integration notes](./1SHOT_FEEDBACK.md)
 

@@ -1,12 +1,13 @@
 import {NextRequest,NextResponse} from "next/server";
-import {encodeFunctionData,getAddress,isAddress,isHash,zeroAddress,type Hex} from "viem";
-import {getDeliveryQuote,inspectDelivery} from "../../../../lib/delivery";
-import {deliveryCall,messageTransmitter,sepoliaId,transmitterAbi,type DeliveryRecord} from "../../../../lib/delivery-types";
+import {encodeFunctionData,getAddress,isAddress,isAddressEqual,isHash,zeroAddress,type Hex} from "viem";
+import {getDeliveryQuote,refreshDelivery} from "../../../../lib/delivery";
+import {deliveryCall,messageTransmitter,sepoliaId,transmitterAbi} from "../../../../lib/delivery-types";
 import {networkClient} from "../../../../lib/networks";
 import {requestOrigin,sessionOwner} from "../../../../lib/session-request";
 import {SetupNotice} from "../../../../lib/treasury-chain";
 import {baseTestId} from "../../../../lib/treasury-types";
-import {deliveryHistory,recordDelivery,workspaceState} from "../../../../lib/workspace-store";
+import {runTreasuryCheck} from "../../../../lib/treasury-agent";
+import {deliveryHistory,workspaceState} from "../../../../lib/workspace-store";
 
 const json = (data:unknown,status=200)=>NextResponse.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 function ownerFor(request:NextRequest) {
@@ -33,24 +34,17 @@ export async function POST(request:NextRequest) {
       if (!isHash(body.sourceHash ?? "") || (body.destinationHash != null && !isHash(body.destinationHash))) {
         return json({error:"Enter a valid transaction hash."},400);
       }
-      const [previous] = await deliveryHistory(owner,body.sourceHash);
-      if (previous?.state === "delivered") {
+      const {result,delivery} = await refreshDelivery(owner,body.sourceHash,body.destinationHash);
+      if (!result) {
         if (body.action === "mint") return json({error:"This delivery is already confirmed."},409);
-        return json({state:previous.state,delivery:previous});
+        return json({state:delivery.state,delivery});
       }
-      const result = await inspectDelivery(owner,body.sourceHash,body.destinationHash,previous?.destinationHash);
       if (result.state === "source_pending" || result.state === "source_failed") {
         if (body.action === "mint") return json({error:"Wait for a confirmed source transfer."},409);
-        return json({state:result.state,delivery:previous??null});
+        return json({state:result.state,delivery});
       }
-      const record:Omit<DeliveryRecord,"updatedAt"> = {
-        sourceHash:result.sourceHash,recipient:result.recipient,amount:result.amount,maxFee:result.maxFee,state:result.state,
-        destinationHash:"destinationHash" in result ? result.destinationHash : null,
-        received:result.state === "delivered" ? result.received : null,
-      };
-      const delivery = await recordDelivery(owner,record,previous);
-      if (body.action === "track") return json({state:delivery.state,delivery});
-      if (result.state !== "ready_to_mint" || delivery.state !== "ready_to_mint") {
+      if (body.action === "track") return json({state:delivery?.state??result.state,delivery});
+      if (result.state !== "ready_to_mint" || delivery?.state !== "ready_to_mint") {
         return json({error:"Check the delivery status before submitting a destination transaction."},409);
       }
       const client = networkClient(sepoliaId);
@@ -67,11 +61,18 @@ export async function POST(request:NextRequest) {
     }
     const recipient = getAddress(body.recipient);
     const amount = BigInt(body.amount);
-    const quote = await getDeliveryQuote(owner,amount);
+    const checked = body.revision == null ? null : (await runTreasuryCheck(job.proof)).decision;
+    if (checked && (checked.revision !== body.revision || checked.state !== "review" || !checked.delivery?.quote ||
+        !isAddressEqual(checked.delivery.recipient,recipient) || checked.amount !== body.amount || checked.expiresAt*1000 <= Date.now())) {
+      return json({error:"The delivery rule or amount changed. Check the agent’s rule again before signing."},409);
+    }
+    const quote = checked?.delivery?.quote ?? await getDeliveryQuote(owner,amount);
+    if (BigInt(quote.maxFee) >= amount) return json({error:"Enter an amount above the quoted delivery fee."},409);
     if (body.action === "quote") return json(quote);
     if (BigInt(quote.balance) < amount) return json({error:"Your Base Sepolia wallet has insufficient test USDC."},409);
     if (typeof body.maxFee !== "string" || !/^\d{1,18}$/.test(body.maxFee) ||
-        BigInt(body.maxFee) >= amount || BigInt(body.maxFee) < BigInt(quote.estimatedFee)) {
+        BigInt(body.maxFee) >= amount || BigInt(body.maxFee) < BigInt(quote.estimatedFee) ||
+        (checked && BigInt(body.maxFee) > BigInt(quote.maxFee))) {
       return json({error:"The forward fee changed. Get a fresh quote before signing."},409);
     }
     if (body.action === "burn" && BigInt(quote.allowance) < amount) return json({error:"Confirm the USDC approval first."},409);

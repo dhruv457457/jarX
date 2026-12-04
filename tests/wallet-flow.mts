@@ -196,7 +196,7 @@ try {
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), feeJar);
   await expect(page.locator(".vault-amount")).toHaveText("0 test USDC");
   await page.getByText("Set payout rule",{exact:true}).click();
-  await page.getByLabel("Maximum per claim").fill("10");
+  await page.getByLabel("Maximum per payout").fill("10");
   await page.getByRole("button",{name:"Save payout rule"}).click();
   await expect(page.getByText("Payout rule saved.")).toBeVisible();
   await page.getByRole("button",{name:"Check payout rule"}).click();
@@ -234,7 +234,7 @@ try {
   await expect(page.locator(".treasury-address")).toHaveText(feeJar);
   await expect(page.getByText("Claimed 10 test USDC", { exact:true })).toBeVisible();
   await page.getByText("Edit payout rule",{exact:true}).click();
-  await expect(page.getByLabel("Maximum per claim")).toHaveValue("10");
+  await expect(page.getByLabel("Maximum per payout")).toHaveValue("10");
   await page.getByRole("button",{name:"Pause monitoring"}).click();
   await expect(page.getByText("Monitoring paused.",{exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:"Check payout rule"})).toHaveCount(0);
@@ -243,6 +243,23 @@ try {
   await page.getByRole("button", { name:"Review in 1Shot" }).click();
   await expect(page.getByText("Claimed 15 test USDC", { exact:true })).toBeVisible({timeout:15000});
   await expect(page.locator(".vault-amount")).toHaveText("0 test USDC");
+  const agentMinimum = page.getByLabel("Minimum balance (test USDC)");
+  if (!await agentMinimum.isVisible()) await page.getByText("Set payout rule",{exact:true}).click();
+  await agentMinimum.fill("100");
+  await page.getByLabel("Maximum per payout").fill("100");
+  const destination = "0x0000000000000000000000000000000000000002";
+  await page.getByLabel("Ethereum Sepolia recipient (optional)").fill(destination);
+  await page.getByRole("button",{name:"Save payout rule"}).click();
+  await expect(page.getByText("Payout rule saved.")).toBeVisible();
+  await page.getByRole("button",{name:"Check payout rule"}).click();
+  await expect(page.getByText(/Waiting for the Base wallet to reach your minimum/)).toBeVisible();
+  await page.getByText("Automatic delivery permission",{exact:true}).click();
+  await page.getByRole("button",{name:"Authorize in 1Shot",exact:true}).click();
+  await expect(page.getByText(/Authorized for.*until/)).toContainText(destination,{timeout:20000});
+  await page.getByRole("button",{name:"Approve capped USDC in 1Shot"}).click();
+  await expect(page.getByText(/Token allowance 100 test USDC/)).toBeVisible({timeout:20000});
+  await page.getByRole("button",{name:"Revoke on Base Sepolia"}).click();
+  await expect(page.getByText("No active permission.")).toBeVisible({timeout:20000});
   const repair=new pg.Client({connectionString:databaseUrl});
   await repair.connect();
   try { await repair.query("DELETE FROM jarx.setup_jobs"); } finally { await repair.end(); }

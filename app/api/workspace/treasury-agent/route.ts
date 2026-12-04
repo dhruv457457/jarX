@@ -30,7 +30,7 @@ export async function POST(request:NextRequest) {
     if (!job?.proof) return json({error:"Create a Base Sepolia treasury first."},409);
     if (body.action === "check") return json(await runTreasuryCheck(job.proof));
     const rule = parseTreasuryRule(body);
-    if (!rule) return json({error:"Set a positive minimum, a maximum at least that large, and a cost limit from 0.01% to 100%."},400);
+    if (!rule) return json({error:"Check the recipient address, minimum, maximum and cost limit (0.01% to 100%)."},400);
     if (!await saveTreasuryRule(owner,rule)) return json({error:"The rule changed in another window. Reload and retry."},409);
     return json(await treasuryAgent(owner));
   } catch (error) {

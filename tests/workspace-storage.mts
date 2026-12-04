@@ -8,7 +8,7 @@ import pg from "pg";
 import { migrate } from "../scripts/migrate.mjs";
 import { claim, attach, workspaceState, startJob, recordSubmission, recordSwap, recentSwaps,
   recordPayout, payoutActivity, latestBuyerReview, saveBuyerReview, withBuyerLock,
-  treasuryAgent, saveTreasuryRule, saveTreasuryDecision, deliveryHistory, recordDelivery } from "../lib/workspace-store";
+  treasuryAgent, saveTreasuryRule, saveTreasuryDecision, deliveryHistory, recordDelivery, deliveryInTransit, withDeliveryOperator } from "../lib/workspace-store";
 import { assessTreasury, parseTreasuryRule } from "../lib/treasury-policy";
 import { createServer } from "node:net";
 
@@ -94,6 +94,22 @@ try {
   await recordDelivery(a,{...delivery,destinationHash:mintHash,received:"950000",state:"delivered"},saved);
   await recordDelivery(a,{...delivery,state:"ready_to_mint"},saved);
   assert.equal((await deliveryHistory(a,hash))[0].state,"delivered");
+  assert.equal(await saveTreasuryRule(a,{...rule,revision:2,deliveryRecipient:b}),true);
+  const deliveryRule = (await treasuryAgent(a)).rule;
+  assert.ok(deliveryRule?.deliveryRecipient === b);
+  const queued = {owner:a,hash,raw:"0xab",deadline:200,ruleRevision:3} as const;
+  await withDeliveryOperator(b,async operator=>{
+    assert.equal(operator.pending,null);
+    await operator.save(queued);
+    await withDeliveryOperator(b,async()=>assert.fail("A second worker obtained the same operator lock"));
+  });
+  assert.equal(await deliveryInTransit(a),true);
+  assert.equal(await deliveryInTransit(b),false);
+  await withDeliveryOperator(b,async operator=>{
+    assert.deepEqual(operator.pending,queued);
+    await operator.clear();
+  });
+  assert.equal(await deliveryInTransit(a),false);
   console.log("PASS migrations twice, wallet isolation, concurrent setup, lease and durable hash");
 } finally {
   await client.end();

@@ -11,6 +11,7 @@
     "db:migrate": "node --env-file=.env.local scripts/migrate.mjs",
     "contracts:prepare": "node scripts/prepare-contracts.mjs",
     "deploy:base": "node --env-file=.env.local scripts/deploy-base.mjs",
+    "deploy:delivery": "node --env-file=.env.local --import tsx scripts/deploy-delivery-permission.mts",
     "test:storage": "tsx tests/workspace-storage.mts",
     "test:setup": "tsx tests/treasury-setup.mts",
     "test:wallet": "tsx tests/wallet-flow.mts",
@@ -19,6 +20,7 @@
     "buyer": "node --env-file=.env.local --import tsx scripts/buyer.mts",
     "test:buyer": "tsx tests/buyer.mts",
     "test:delivery": "tsx tests/delivery.mts",
+    "delivery:watch": "node --env-file=.env.local --import tsx scripts/delivery-worker.mts",
     "treasury:watch": "node --env-file=.env.local --import tsx scripts/treasury-agent.mts --watch"
   },
   "dependencies": {

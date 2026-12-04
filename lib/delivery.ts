@@ -7,8 +7,11 @@ import {
   sepoliaUsdc, standardFinality, tokenMessenger, transmitterAbi, type DeliveryQuote, type DeliveryRecord,
 } from "./delivery-types";
 import {networkClient} from "./networks";
+import {permissionDeployment} from "./delivery-permission";
+import {deliveryPermissionAbi} from "./delivery-permission-types";
 import {SetupNotice} from "./treasury-chain";
 import {baseTestId,testUsdc} from "./treasury-types";
+import {deliveryHistory,recordDelivery} from "./workspace-store";
 
 const iris = "https://iris-api-sandbox.circle.com";
 const word = (address:Address) => padHex(address.toLowerCase() as Address,{size:32});
@@ -44,7 +47,6 @@ export async function getDeliveryQuote(owner:Address,amount:bigint):Promise<Deli
   const denominator = 10_000_000_000n;
   const protocol = (amount * parseUnits(String(bps),6) + denominator-1n)/denominator;
   const maxFee = protocol + (BigInt(forward)*12n+9n)/10n;
-  if (amount <= maxFee) throw new SetupNotice("Enter an amount above the quoted delivery fee.");
   return {balance:String(balance),allowance:String(allowance),estimatedFee:String(protocol+BigInt(forward)),
     maxFee:String(maxFee),expiresAt:Date.now()+60_000};
 }
@@ -129,7 +131,20 @@ export async function inspectDelivery(owner:Address,sourceHash:Hex,destinationHa
   const sourceReceipt = await confirmedReceipt(baseTestId,sourceHash);
   if (!sourceReceipt) return {state:"source_pending"} as const;
   if (sourceReceipt.status !== "success") return {state:"source_failed"} as const;
-  const source = deliverySource(sourceReceipt.logs,owner);
+  let source = deliverySource(sourceReceipt.logs,owner);
+  if (!source) {
+    const events = parseEventLogs({abi:deliveryPermissionAbi,eventName:"DeliveryRequested",logs:sourceReceipt.logs,strict:true})
+      .filter(event=>isAddressEqual(event.args.owner,owner));
+    if (events.length === 1) {
+      const event = events[0];
+      const deployment = await permissionDeployment();
+      if (deployment && isAddressEqual(event.address,deployment.address)) {
+        const evidence = deliverySource(sourceReceipt.logs,deployment.address);
+        if (evidence && evidence.amount === String(event.args.amount) && evidence.maxFee === String(event.args.maxFee) &&
+            isAddressEqual(evidence.recipient,event.args.recipient)) source = evidence;
+      }
+    }
+  }
   if (!source) throw new SetupNotice("The source receipt does not contain a matching JarX delivery from this wallet.");
   const facts = {sourceHash,recipient:source.recipient,amount:source.amount,maxFee:source.maxFee};
   const awaitingAttestation = savedHash
@@ -163,4 +178,17 @@ export async function inspectDelivery(owner:Address,sourceHash:Hex,destinationHa
   }
   return {...facts,state:"ready_to_mint",message:attested.message,attestation:attested.attestation,
     expiry:attested.expiry} as const;
+}
+
+export async function refreshDelivery(owner:Address,sourceHash:Hex,destinationHash?:Hex|null) {
+  const [previous] = await deliveryHistory(owner,sourceHash);
+  if (previous?.state === "delivered") return {result:null,delivery:previous};
+  const result = await inspectDelivery(owner,sourceHash,destinationHash,previous?.destinationHash);
+  if (result.state === "source_pending" || result.state === "source_failed") return {result,delivery:previous??null};
+  const delivery = await recordDelivery(owner,{
+    sourceHash:result.sourceHash,recipient:result.recipient,amount:result.amount,maxFee:result.maxFee,state:result.state,
+    destinationHash:"destinationHash" in result ? result.destinationHash : null,
+    received:result.state === "delivered" ? result.received : null,
+  },previous);
+  return {result,delivery};
 }

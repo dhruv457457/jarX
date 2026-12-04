@@ -5,6 +5,7 @@ import { encodeFunctionData, formatUnits, isAddressEqual, parseUnits, type Addre
 import { vaultAbi, type TreasuryProof } from "../../lib/treasury-types";
 import { useWallet } from "../wallet";
 import { TreasuryAgent } from "./treasury-agent";
+import type { TreasuryDecision } from "../../lib/treasury-policy";
 
 type VaultRead = {
   balance: string;
@@ -21,8 +22,8 @@ function savedHash(key: string) {
   }
 }
 
-export function VaultBalance({ proof, settlementVersion, onClaim }: {
-  proof: TreasuryProof; settlementVersion: number; onClaim: () => void;
+export function VaultBalance({ proof, settlementVersion, onClaim, onReviewDelivery }: {
+  proof: TreasuryProof; settlementVersion: number; onClaim: () => void; onReviewDelivery:(decision:TreasuryDecision)=>void;
 }) {
   const { sendTreasuryTransaction } = useWallet();
   const key = `jarx.claim.${proof.chainId}.${proof.collector}.${proof.vault}`;
@@ -168,6 +169,7 @@ export function VaultBalance({ proof, settlementVersion, onClaim }: {
       <a className="treasury-link" href={"https://sepolia.basescan.org/tx/" + hash} target="_blank" rel="noreferrer">View claim receipt ↗</a>
     </div>}
     <TreasuryAgent owner={proof.collector} canReview={!pending && !reviewing && !busy} onReview={decision=>{
+      if (decision.delivery) { onReviewDelivery(decision); return; }
       setAmount(formatUnits(BigInt(decision.amount),6));
       setAgentRevision(decision.revision);
       setClaimError("");

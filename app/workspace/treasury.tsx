@@ -11,6 +11,7 @@ import { JarSettlement } from "./jar-settlement";
 import { TreasuryDelivery } from "./delivery";
 import { useWallet } from "../wallet";
 import { swapVenues } from "../../lib/swap-types";
+import type { TreasuryDecision } from "../../lib/treasury-policy";
 
 type Result = WorkspaceData & {
   notice?: string; inspection?: { balance?: string; block: string; releaser?: string };
@@ -30,6 +31,7 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [settlementVersion, setSettlementVersion] = useState(0);
+  const [deliveryReview,setDeliveryReview] = useState<TreasuryDecision|null>(null);
   const [addressKind, setAddressKind] = useState("treasury");
   const refreshSettlement = useCallback(() => setSettlementVersion(version => version+1), []);
   const pending = useRef(false);
@@ -180,8 +182,9 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
         </div>
       </section>
       <JarSettlement proof={proof} refresh={settlementVersion} onRelease={refreshSettlement} />
-      <VaultBalance key={proof.vault} proof={proof} settlementVersion={settlementVersion} onClaim={refreshSettlement} />
-      <TreasuryDelivery owner={owner} />
+      <VaultBalance key={proof.vault} proof={proof} settlementVersion={settlementVersion} onClaim={refreshSettlement}
+        onReviewDelivery={setDeliveryReview} />
+      <TreasuryDelivery owner={owner} proposal={deliveryReview} />
       {sources}
     </CreatedTreasury> : choice === "create" ? <SetupReview data={state} busy={busy} walletOpen={walletOpen}
       onCreate={()=>void action(create)} onSave={()=>void action(()=>call("start"))}

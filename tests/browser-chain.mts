@@ -1,12 +1,15 @@
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
+import {writeFile} from "node:fs/promises";
+import {join} from "node:path";
 import { createPublicClient, createTestClient, createWalletClient, decodeFunctionData, encodeAbiParameters, encodeFunctionData, erc20Abi, http, isAddressEqual, keccak256, parseAbi, parseEther, toFunctionSelector, toHex, type Address, type Hex } from "viem";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
 import { artifact, bootstrap } from "../scripts/deploy-base.mjs";
 import { createTreasuryData, testUsdc, vaultAbi } from "../lib/treasury-types";
 import { swapQuoter, weth } from "../lib/swap-types";
+import {tokenMessenger} from "../lib/delivery-types";
 
 export async function browserChain(port:number, directory:string, collector:ReturnType<typeof privateKeyToAccount>) {
   const child = spawn("anvil",["--silent","--host","127.0.0.1","--port",String(port),"--chain-id","84532","--accounts","0",
@@ -33,6 +36,16 @@ export async function browserChain(port:number, directory:string, collector:Retu
     const registry=await bootstrap({client,account:sponsor,resource:testUsdc,directory,confirmations:1});
     const wallet=createWalletClient({account:collector,chain:baseSepolia,transport});
     const payer=createWalletClient({ account:sponsor, chain:baseSepolia, transport });
+    await test.setCode({address:tokenMessenger,bytecode:"0x00"});
+    const permissionBuild=await artifact("TreasuryDeliveryPermission");
+    const permissionHash=await payer.deployContract({abi:permissionBuild.abi,bytecode:permissionBuild.bytecode.object,
+      args:[testUsdc,tokenMessenger,sponsor.address]});
+    const permission=(await client.waitForTransactionReceipt({hash:permissionHash})).contractAddress;
+    assert.ok(permission);
+    const permissionCode=await client.getCode({address:permission});
+    assert.ok(permissionCode);
+    await writeFile(join(directory,"delivery-permission-base-sepolia.json"),JSON.stringify({chainId:84532,
+      address:permission,operator:sponsor.address,codeHash:keccak256(permissionCode)}));
     const relayArtifact=await artifact("TestSponsoredSetup");
     const deployment=await payer.deployContract({
       abi:relayArtifact.abi, bytecode:relayArtifact.bytecode.object, args:[testUsdc,registry.collectorFactory.address],
@@ -64,7 +77,7 @@ export async function browserChain(port:number, directory:string, collector:Retu
           address:testUsdc, abi:erc20Abi, functionName:"balanceOf", args:[sponsor.address],
         }),1_000_000n);
         await test.setBalance({address:collector.address,value:parseEther("1")});
-      } else if (tx.data.startsWith(toFunctionSelector("approve(address,uint256)")) ||
+      } else if (isAddressEqual(tx.to,permission) || tx.data.startsWith(toFunctionSelector("approve(address,uint256)")) ||
                  tx.data.startsWith(toFunctionSelector("release(uint256,address[],address,uint256)"))) {
         hash=await wallet.sendTransaction({to:tx.to,data:tx.data});
       } else {

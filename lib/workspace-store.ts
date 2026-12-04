@@ -55,20 +55,73 @@ export async function recordDelivery(owner:Address,record:Omit<DeliveryRecord,"u
 
 export async function treasuryAgent(owner:Address): Promise<{rule:TreasuryRule|null;decision:TreasuryDecision|null}> {
   const {rows:[row]} = await database().query(`SELECT revision,enabled,minimum::text,maximum::text,
-    max_cost_bps AS "maxCostBps",decision FROM jarx.treasury_agent WHERE workspace_id=${scope}`,[owner.toLowerCase()]);
+    max_cost_bps AS "maxCostBps",delivery_recipient AS "deliveryRecipient",decision FROM jarx.treasury_agent WHERE workspace_id=${scope}`,[owner.toLowerCase()]);
   if (!row) return {rule:null,decision:null};
   const {decision,...rule} = row;
   return {rule,decision};
 }
 
 export async function saveTreasuryRule(owner:Address,rule:TreasuryRule) {
-  const params = [owner.toLowerCase(),rule.enabled,rule.minimum,rule.maximum,rule.maxCostBps];
+  const params = [owner.toLowerCase(),rule.enabled,rule.minimum,rule.maximum,rule.maxCostBps,rule.deliveryRecipient?.toLowerCase()??null];
   const result = rule.revision === 0
-    ? await database().query(`INSERT INTO jarx.treasury_agent (workspace_id,revision,enabled,minimum,maximum,max_cost_bps)
-        VALUES (${scope},1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,params)
+    ? await database().query(`INSERT INTO jarx.treasury_agent (workspace_id,revision,enabled,minimum,maximum,max_cost_bps,delivery_recipient)
+        VALUES (${scope},1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,params)
     : await database().query(`UPDATE jarx.treasury_agent SET revision=revision+1,enabled=$2,minimum=$3,maximum=$4,
-        max_cost_bps=$5,decision=NULL WHERE workspace_id=${scope} AND revision=$6`,[...params,rule.revision]);
+        max_cost_bps=$5,delivery_recipient=$6,decision=NULL WHERE workspace_id=${scope} AND revision=$7`,[...params,rule.revision]);
   return result.rowCount === 1;
+}
+
+export async function deliveryInTransit(owner:Address) {
+  return (await database().query(`SELECT 1 FROM jarx.deliveries WHERE workspace_id=${scope}
+    AND state IN ('source_pending','waiting_attestation','ready_to_mint','destination_pending')
+    UNION ALL SELECT 1 FROM jarx.delivery_submissions WHERE owner=$1 LIMIT 1`,[owner.toLowerCase()])).rowCount === 1;
+}
+
+export async function enabledDeliveryRules() {
+  const {rows} = await database().query(`SELECT w.owner,a.revision,a.enabled,a.minimum::text,a.maximum::text,
+    a.max_cost_bps AS "maxCostBps",a.delivery_recipient AS "deliveryRecipient"
+    FROM jarx.treasury_agent a JOIN jarx.workspaces w ON w.id=a.workspace_id
+    JOIN jarx.setup_jobs j ON j.workspace_id=w.id AND j.chain_id=84532 AND j.config_version=1
+    WHERE a.enabled AND a.delivery_recipient IS NOT NULL AND j.proof IS NOT NULL ORDER BY a.workspace_id`);
+  return rows as (TreasuryRule & {owner:Address;deliveryRecipient:Address})[];
+}
+
+export async function deliveryPendingRows() {
+  const {rows} = await database().query(`SELECT w.owner, d.source_hash AS "sourceHash"
+    FROM jarx.deliveries d JOIN jarx.workspaces w ON w.id=d.workspace_id
+    WHERE d.state IN ('waiting_attestation','ready_to_mint','destination_pending') ORDER BY d.updated_at LIMIT 25`);
+  return rows as {owner:Address;sourceHash:Hex}[];
+}
+
+type DeliverySubmission = {owner:Address;hash:Hex;raw:Hex;deadline:number;ruleRevision:number|null};
+export async function withDeliveryOperator(operator:Address, work:(store:{
+  pending:DeliverySubmission|null;save:(submission:DeliverySubmission)=>Promise<void>;clear:()=>Promise<void>;
+})=>Promise<void>) {
+  const db = await database().connect();
+  const key = operator.toLowerCase();
+  let locked = false;
+  try {
+    const {rows:[lock]} = await db.query("SELECT pg_try_advisory_lock(hashtextextended($1,9075)) AS locked",[key]);
+    if (!lock.locked) return;
+    locked = true;
+    const {rows:[row]} = await db.query(`SELECT owner,source_hash AS hash,signed_transaction AS raw,deadline::float8,rule_revision AS "ruleRevision"
+      FROM jarx.delivery_submissions WHERE operator=$1`,[key]);
+    await work({pending:row??null,
+      async save({owner,hash,raw,deadline,ruleRevision}) {
+        await db.query(`INSERT INTO jarx.delivery_submissions (operator,owner,source_hash,signed_transaction,deadline,rule_revision)
+          VALUES ($1,$2,$3,$4,$5,$6)`,[key,owner.toLowerCase(),hash,raw,deadline,ruleRevision]);
+      },
+      async clear() { await db.query("DELETE FROM jarx.delivery_submissions WHERE operator=$1",[key]); },
+    });
+  } finally {
+    let unlocked = !locked;
+    try {
+      if (locked) {
+        const {rows:[row]} = await db.query("SELECT pg_advisory_unlock(hashtextextended($1,9075)) AS unlocked",[key]);
+        unlocked = Boolean(row.unlocked);
+      }
+    } finally { db.release(!unlocked); }
+  }
 }
 
 export async function saveTreasuryDecision(owner:Address,decision:TreasuryDecision) {

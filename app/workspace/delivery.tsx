@@ -6,6 +6,8 @@ import {
   deliveryCall,messageTransmitter,sepoliaId,transmitterAbi,type DeliveryQuote,type DeliveryRecord,type DeliveryState,
 } from "../../lib/delivery-types";
 import {useWallet} from "../wallet";
+import type {TreasuryDecision} from "../../lib/treasury-policy";
+import {DeliveryAuthorization} from "./delivery-permission";
 
 const endpoint = "/api/workspace/delivery";
 const baseExplorer = "https://sepolia.basescan.org/tx/";
@@ -30,12 +32,13 @@ function remember(key:string,hash:Hex|null) {
   catch { /* The wallet retains the submitted transaction. */ }
 }
 
-export function TreasuryDelivery({owner}: {owner:Address}) {
+export function TreasuryDelivery({owner,proposal}: {owner:Address;proposal:TreasuryDecision|null}) {
   const {sendTreasuryTransaction} = useWallet();
   const key = "jarx.delivery."+owner.toLowerCase();
   const [recipient,setRecipient] = useState(owner as string);
   const [amount,setAmount] = useState("");
   const [review,setReview] = useState<{recipient:Address;amount:bigint;quote:DeliveryQuote}|null>(null);
+  const [revision,setRevision] = useState<number|null>(null);
   const [history,setHistory] = useState<DeliveryRecord[]>([]);
   const [active,setActive] = useState<Hex|null>(()=>localHash(key));
   const [state,setState] = useState<DeliveryState|null>(null);
@@ -45,6 +48,19 @@ export function TreasuryDelivery({owner}: {owner:Address}) {
   const [trackError,setTrackError] = useState("");
   const [ping,setPing] = useState(0);
   const inFlight = useRef(false);
+
+  useEffect(()=>{
+    const delivery = proposal?.delivery;
+    if (!proposal || !delivery?.quote || inFlight.current) return;
+    const amount = BigInt(proposal.amount);
+    setRecipient(delivery.recipient);
+    setAmount(formatUnits(amount,6));
+    setReview({recipient:delivery.recipient,amount,quote:delivery.quote});
+    setRevision(proposal.revision);
+    setApproval(null);
+    setError("");
+    document.getElementById("delivery-title")?.focus();
+  },[proposal]);
 
   const request = useCallback(async (body?:Record<string,unknown>,signal?:AbortSignal)=>{
     const response = await fetch(endpoint,{
@@ -58,16 +74,21 @@ export function TreasuryDelivery({owner}: {owner:Address}) {
 
   useEffect(()=>{
     const controller = new AbortController();
-    void request(undefined,controller.signal).then(result=>{
+    const refresh = ()=>void request(undefined,controller.signal).then(result=>{
       if (controller.signal.aborted) return;
       const saved:DeliveryRecord[] = result.deliveries;
-      setHistory(saved);
+      setHistory(existing=>saved.map(row=>{
+        const local = existing.find(item=>item.sourceHash.toLowerCase()===row.sourceHash.toLowerCase());
+        return local && local.updatedAt > row.updatedAt ? local : row;
+      }));
       const unfinished = saved.find(row=>row.state !== "delivered" && row.state !== "source_failed");
       setActive(current=>current ?? unfinished?.sourceHash ?? saved[0]?.sourceHash ?? null);
     }).catch(()=>{
       if (!controller.signal.aborted) setTrackError("Couldn’t load delivery history. You can recover a delivery from its source receipt.");
     });
-    return ()=>controller.abort();
+    refresh();
+    const interval = setInterval(()=>{if (document.visibilityState === "visible") refresh();},30_000);
+    return ()=>{controller.abort();clearInterval(interval);};
   },[request]);
 
   const storeResult = useCallback((result:{state:DeliveryState;delivery:DeliveryRecord|null},hash:Hex)=>{
@@ -120,7 +141,7 @@ export function TreasuryDelivery({owner}: {owner:Address}) {
       const destination = getAddress(recipient.trim());
       const units = parseUnits(amount,6);
       if (units <= 0n) throw new Error("Enter a positive test USDC amount.");
-      const quote:DeliveryQuote = await request({action:"quote",recipient:destination,amount:String(units)});
+      const quote:DeliveryQuote = await request({action:"quote",recipient:destination,amount:String(units),revision});
       setReview({recipient:destination,amount:units,quote});
       if (BigInt(quote.allowance) >= units) setApproval(null);
     });
@@ -141,14 +162,14 @@ export function TreasuryDelivery({owner}: {owner:Address}) {
       const unresolved = localHash(key);
       if (unresolved) { beginTracking(unresolved); throw new Error("Check the previous source transaction before sending another."); }
       const action = BigInt(quote.allowance) < amount ? "approve" : "burn";
-      const result = await request({action,recipient,amount:String(amount),maxFee:quote.maxFee});
+      const result = await request({action,recipient,amount:String(amount),maxFee:quote.maxFee,revision});
       const expected = deliveryCall(action,recipient,amount,BigInt(quote.maxFee));
       if (!isAddressEqual(result.to,expected.to) || result.data !== expected.data) {
         throw new Error("The transaction details differ from the delivery you reviewed.");
       }
       const hash = await sendTreasuryTransaction(owner,expected.to,expected.data);
       if (action === "approve") setApproval(hash);
-      else { beginTracking(hash); setReview(null); setAmount(""); }
+      else { beginTracking(hash); setReview(null); setRevision(null); setAmount(""); }
     });
   }
 
@@ -191,10 +212,10 @@ export function TreasuryDelivery({owner}: {owner:Address}) {
       <form className="swap-form" onSubmit={getQuote}>
         <label htmlFor="delivery-recipient">Ethereum Sepolia recipient</label>
         <input id="delivery-recipient" value={recipient} onChange={event=>{setRecipient(event.target.value);setReview(null);setApproval(null);}}
-          disabled={busy} autoComplete="off" spellCheck={false} required />
+          disabled={busy} readOnly={revision!==null} autoComplete="off" spellCheck={false} required />
         <label htmlFor="delivery-amount">Amount in test USDC</label>
         <input id="delivery-amount" value={amount} inputMode="decimal" onChange={event=>{setAmount(event.target.value);setReview(null);setApproval(null);}}
-          disabled={busy} required />
+          disabled={busy} readOnly={revision!==null} required />
         <p>Claim from the Base payout vault first if the fees are still there. 1Shot shows any wallet transaction charges separately.</p>
         <div className="vault-actions">
           <button type="submit" className={review ? "workspace-secondary" : "workspace-primary"} disabled={busy}>{review ? "Refresh delivery quote" : "Get delivery quote"}</button>
@@ -202,6 +223,7 @@ export function TreasuryDelivery({owner}: {owner:Address}) {
             <button type="button" className="workspace-primary" disabled={busy} onClick={()=>void sendSource()}>
               {BigInt(review.quote.allowance)<review.amount ? "Approve USDC in 1Shot" : "Confirm delivery in 1Shot"}
             </button>}
+          {revision!==null && <button type="button" disabled={busy} onClick={()=>{setRevision(null);setReview(null);setApproval(null);setError("");}}>Cancel agent review</button>}
         </div>
         {review && <dl className="treasury-facts">
           <div><dt>Base wallet balance</dt><dd>{usdc(review.quote.balance)}</dd></div>
@@ -249,5 +271,6 @@ export function TreasuryDelivery({owner}: {owner:Address}) {
         </details>
       </div>
     </div>
+    <DeliveryAuthorization owner={owner} />
   </section>;
 }
