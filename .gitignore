@@ -1,0 +1,12 @@
+.env.local
+.env
+.env.*
+!.env.example
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+contracts/cache/
+out/
+certificates/
+deployments/.intents/
