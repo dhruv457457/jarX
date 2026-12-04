@@ -1,0 +1,16 @@
+.entry {max-width:900px;padding-block:clamp(50px,8vw,104px) 100px}
+.entry h1 {font-size:clamp(2.8rem,7vw,5.4rem);margin:0 0 44px;max-width:100%;text-align:left}
+.entry section {padding:32px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:1.2fr 1fr;gap:38px;align-items:start}
+.entry h2 {font-size:1.55rem;letter-spacing:-.04em}
+.entry p {color:#c4c3b9;line-height:1.6;margin:9px 0 16px}
+.entry a.primary,.entry button,.entry input,.entry select {font:inherit;border-radius:6px;padding:10px 14px}
+.entry a.primary,.entry button {background:#ffd164;color:#181710;border:0;cursor:pointer;justify-self:start;font-weight:600}
+.entry form,.entry label {display:grid;gap:8px}
+.entry form,.entry .wallet-controls {display:grid;gap:14px}
+.entry input,.entry select {min-width:0;width:100%;background:#171715;color:#eee;border:1px solid #47463d}
+.entry code {overflow-wrap:anywhere;color:#ffe096}
+.entry dl {display:grid;gap:18px;margin:20px 0}
+.entry dt {color:#bdbcb1}
+.entry dd {margin:5px 0;overflow-wrap:anywhere}
+.entry a:focus-visible,.entry button:focus-visible {outline:2px solid white;outline-offset:4px}
+@media(max-width:700px){.entry section{grid-template-columns:1fr;gap:8px}}
