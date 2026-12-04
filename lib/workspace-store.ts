@@ -1,0 +1,53 @@
+import { randomUUID } from "node:crypto";
+import { Pool } from "pg";
+import type { Address, Hex } from "viem";
+import type { TreasuryProof } from "./treasury-types";
+
+const poolSlot = globalThis as typeof globalThis & { jarxPool?: Pool };
+function database() {
+  if (!process.env.DATABASE_URL) throw new Error("Missing workspace database.");
+  return poolSlot.jarxPool ??= new Pool({ connectionString: process.env.DATABASE_URL, max: 4, connectionTimeoutMillis: 6000,
+    idleTimeoutMillis: 20000, statement_timeout: 6000, allowExitOnIdle: true });
+}
+async function workspaceId(owner: Address) {
+  const { rows } = await database().query(
+    "INSERT INTO jarx.workspaces(owner) VALUES ($1) ON CONFLICT(owner) DO UPDATE SET owner=excluded.owner RETURNING id",
+    [owner.toLowerCase()]);
+  return rows[0].id as string;
+}
+const scope = "(SELECT id FROM jarx.workspaces WHERE owner=$1)";
+const scopedJob = `workspace_id=${scope} AND chain_id=84532 AND config_version=1`;
+
+export async function workspaceState(owner: Address) {
+  const [sources, jobs] = await Promise.all([
+    database().query(`SELECT chain_id AS chain,address,kind FROM jarx.sources WHERE workspace_id=${scope} ORDER BY chain_id,address,kind`, [owner.toLowerCase()]),
+    database().query(`SELECT tx_hash AS hash,tx_nonce AS nonce,proof,lease_until AS "leaseUntil" FROM jarx.setup_jobs WHERE ${scopedJob}`, [owner.toLowerCase()]),
+  ]);
+  return { sources: sources.rows, job: jobs.rows[0] ?? null };
+}
+export async function attach(owner: Address, chain: number, address: Address, kind: "treasury" | "jar") {
+  const id = await workspaceId(owner);
+  await database().query("INSERT INTO jarx.sources VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING", [id,chain,address.toLowerCase(),kind]);
+}
+export async function startJob(owner: Address) {
+  const id = await workspaceId(owner);
+  await database().query("INSERT INTO jarx.setup_jobs(workspace_id,chain_id,config_version) VALUES ($1,84532,1) ON CONFLICT DO NOTHING", [id]);
+}
+export async function claim(owner: Address) {
+  const lease = randomUUID();
+  const result = await database().query(`UPDATE jarx.setup_jobs SET lease_id=$2, lease_until=now()+interval '3 minutes'
+    WHERE ${scopedJob} AND proof IS NULL AND tx_hash IS NULL AND (lease_until IS NULL OR lease_until<=now())`, [owner.toLowerCase(),lease]);
+  return result.rowCount ? lease : null;
+}
+export async function recordSubmission(owner: Address, lease: string, hash: Hex | null, nonce: number | null = null) {
+  const result = await database().query(`UPDATE jarx.setup_jobs SET tx_hash=$3,tx_nonce=$4,lease_id=NULL,lease_until=NULL
+    WHERE ${scopedJob} AND lease_id=$2 AND proof IS NULL AND tx_hash IS NULL`, [owner.toLowerCase(),lease,hash,nonce]);
+  return Boolean(result.rowCount);
+}
+export async function clearReverted(owner: Address, hash: Hex) {
+  await database().query(`UPDATE jarx.setup_jobs SET tx_hash=NULL,tx_nonce=NULL WHERE ${scopedJob} AND tx_hash=$2 AND proof IS NULL`, [owner.toLowerCase(),hash]);
+}
+export async function confirm(owner: Address, proof: TreasuryProof) {
+  await database().query(`UPDATE jarx.setup_jobs SET proof=$2::jsonb, tx_hash=$3,lease_id=NULL,lease_until=NULL
+    WHERE ${scopedJob} AND proof IS NULL`, [owner.toLowerCase(),JSON.stringify(proof),proof.hash]);
+}
