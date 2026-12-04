@@ -131,7 +131,7 @@ export function VaultBalance({ proof, settlementVersion, onClaim }: {
 
   return <section className="vault-panel" aria-labelledby="vault-balance-title">
     <div className="vault-head">
-      <div><h2 id="vault-balance-title">Available to claim</h2>
+      <div><h2 id="vault-balance-title" tabIndex={-1}>Available to claim</h2>
         {balance !== null ? <p className="vault-amount">{formatUnits(balance, 6)} <span>test USDC</span></p>
           : <p role="status">{readError || "Checking your Base Sepolia balance…"}</p>}
         {balance !== null && <p className="vault-block">Base Sepolia block {read?.block}</p>}

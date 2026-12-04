@@ -49,7 +49,7 @@ export function BuyerReview({owner}: {owner:Address}) {
 
   return <section className="payout-activity" aria-labelledby="buyer-review-title">
     <div className="vault-head">
-      <div><h3 id="buyer-review-title">Basket buyer</h3>
+      <div><h3 id="buyer-review-title" tabIndex={-1}>Basket buyer</h3>
         <p>See whether a buyer would pay for the WETH and USDC in your jar.</p></div>
       <button type="button" className="workspace-secondary" onClick={()=>void check()} disabled={busy}>
         {busy ? "Checking prices…" : "Check buyer decision"}

@@ -77,7 +77,7 @@ export function TreasuryAgent({owner,canReview,onReview}:{
   const decision = data?.decision;
   return <section className="payout-activity" aria-labelledby="treasury-agent-title">
     <div className="vault-head"><div>
-      <h3 id="treasury-agent-title">Treasury agent</h3>
+      <h3 id="treasury-agent-title" tabIndex={-1}>Treasury agent</h3>
       <p>Review a payout to your connected wallet when the vault balance and estimated costs meet your rule.</p>
     </div>{rule?.enabled && <button type="button" className="workspace-secondary" disabled={busy}
       onClick={()=>void run({action:"check"})}>Check payout rule</button>}</div>

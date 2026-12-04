@@ -414,6 +414,8 @@ html:has(.wallet-dialog[open]) {
 .workspace-back:hover { text-decoration: underline; }
 
 .confirmed-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .6rem 1rem; }
+.treasury-shortcuts { display:flex; flex-wrap:wrap; gap:.65rem; margin-block-end:1.25rem; }
+#vault-balance-title, #treasury-agent-title, #buyer-review-title { scroll-margin-block-start:1.5rem; }
 .treasury-confirmed { color: #c6db9f; font-size: .875rem; font-weight: 600; }
 .treasury-confirmed::before { content: "✓ "; }
 .workspace code { font-family: var(--mono); font-size: .8125rem; overflow-wrap: anywhere; }

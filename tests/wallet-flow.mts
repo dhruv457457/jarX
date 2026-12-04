@@ -162,6 +162,12 @@ try {
   await page.getByRole("button",{name:"Create with 1Shot"}).click();
   assert.equal((await submission).status(), 200, "Accept the relayed receipt as the wallet's submission");
   await expect(page.getByText("Deployment confirmed", { exact:true })).toBeVisible({timeout:30000});
+  const shortcuts = page.getByRole("navigation",{name:"Treasury shortcuts"});
+  for (const [name,anchor] of [["Available to claim","vault-balance-title"],["Basket buyer","buyer-review-title"],["Treasury agent","treasury-agent-title"]]) {
+    await shortcuts.getByRole("link",{name}).click();
+    await expect(page).toHaveURL(new RegExp("#"+anchor+"$"));
+    await expect(page.getByRole("heading",{name,exact:true})).toBeInViewport();
+  }
   await expect(page.getByRole("heading",{name:"Swap and collect a fee"})).toBeVisible();
   const cards = page.locator(".source-card");
   await expect(cards).toHaveCount(3);

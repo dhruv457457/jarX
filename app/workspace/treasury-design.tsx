@@ -95,6 +95,11 @@ export function CreatedTreasury({ proof, children }: { proof: TreasuryProof; chi
       <div><h1>Your treasury</h1><p>Route your app’s fees into your jar on Base Sepolia.</p></div>
       <strong className="treasury-confirmed">Deployment confirmed</strong>
     </div>
+    <nav className="treasury-shortcuts" aria-label="Treasury shortcuts">
+      <a className="workspace-secondary" href="#vault-balance-title">Available to claim</a>
+      <a className="workspace-secondary" href="#treasury-agent-title">Treasury agent</a>
+      <a className="workspace-secondary" href="#buyer-review-title">Basket buyer</a>
+    </nav>
     <div className="treasury-layout">
       <section className="routing-panel" aria-labelledby="routing-title">
         <h2 id="routing-title">Set up fee routing</h2>
