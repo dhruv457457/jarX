@@ -1,2 +1,89 @@
-# jarX
-uniswap jar fee collector agent
+# JarX
+
+JarX is for a wallet, swap app or protocol that earns fees in several tokens and wants one treasury payout. The collector picks the destination and sets a delivery budget. JarX follows each fee into its chain’s jar, recognizes the payment from a basket release, and groups those payments until delivery is worth the cost.
+
+**Status.** The wallet workspace saves watched addresses and treasury setup in PostgreSQL. JarX can create a vault and upstream TJAR pair in one collector transaction. The setup and basket payout have been exercised on a local EVM. Public Base Sepolia deployment is awaiting test ETH. The landing page includes a separate historical Ethereum release. [Build plan and verification](./BUILD_PLAN.md)
+
+## How a collector will use JarX
+
+For the implementation order, time estimates and manual checks, see the [eight-phase build plan](./BUILD_PLAN.md).
+
+For reported wallet issues and reproduction steps, see the [1Shot integration feedback log](./1SHOT_FEEDBACK.md).
+
+1. **Connect once.** Open the 1Shot wallet and choose **Connect your treasury** or **Create a treasury**. Entering an existing address starts in view-only mode. Creation starts one resumable setup across the chosen networks. JarX can reuse shared exchange contracts, provision the collector’s jars and use a capped sponsor for testnet gas and starter assets. Show each network’s progress and any wallet approval it requires. On retry, resume from confirmed receipts.
+2. **See where your fees come from.** Each source card names the app, chain, fee token, amount and receipt. An app that controls its swap integration routes its own fee to its jar. For example, an app charging 0.2% on a 100-token input could route 0.2 token to its jar and submit 99.8 to a shared pool. Link the swap and fee transfer. Keep seed funding and scheduled test trades identifiable in the activity feed.
+3. **Give the agent a delivery rule.** For example, “Check every five minutes. Deliver released USDC to this vault when total delivery cost is at most 2%. Stop after 100 USDC per day.” The worker checks arrivals as well as the timer, reads the onchain balance, gets a fresh route quote and checks costs including gas. Compare the quote with an independent price source where available. An expiring, revocable permission restricts assets, amount and recipient. Show the last decision and next check in the workspace. Chat and a daily summary are optional.
+4. **Review exceptions in place.** The **Review jar** is a list of holdings needing a decision. Keep an unknown token at its current address. Show its chain, contract address and the reason for review, such as unreliable pricing or insufficient liquidity. An operator can ignore it or approve further evaluation. For a public TJAR, that review policy binds JarX’s agents. Other buyers follow the onchain releaser rules.
+5. **Follow the money to the treasury.** Suppose a jar holds two fee tokens and its release price is 25 test USDC. A buyer uses its own funds to pay that price, chooses the fee tokens it wants, and receives them. Any unselected token stays in the jar. The collector receives 25 test USDC. If a protocol fee is active, the buyer pays it on top. From that point the delivery agent can wait, combine credits, or send them under the collector’s rule. On the destination chain an actual vault credit completes the job. If the release already paid the final vault, the release receipt completes it. [Uniswap’s release guide](https://developers.uniswap.org/docs/protocols/tjar/guides/search-token-jars)
+
+**Why choose a basket release?** A collector can earn an unfamiliar token without needing to price it, approve a router for it, or trade it individually. The buyer decides which assets justify the release price. To exercise this on testnet, the project can operate a separately funded buyer that quotes the assets it recognizes and skips an uneconomic basket. The collector’s agent controls delivery of proceeds. Those two roles have separate balances and permissions.
+
+## Which testnet pools can we reuse?
+
+These checks exercised existing liquidity with small quote requests. Testnet token prices can differ widely across networks. Refresh the quote at the intended size before executing.
+
+| Fee source | Read-only evidence | Setup decision |
+| --- | --- | --- |
+| Ethereum Sepolia · 11155111 | The Uniswap Trading API quoted 0.001 test ETH into Circle test USDC through v4 at block 12,265,074. Pool ID `0x8e22e4d0f487ef7e1d8fa2f200bab7fc20b974e7b2e053191699812a7dc1505b`. | Reuse this route when it still quotes. [Uniswap API networks](https://developers.uniswap.org/docs/trading/swapping-api/supported-chains) |
+| Base Sepolia · 84532 | The API request timed out. At block 67,033,237 the Uniswap v3 factory returned four WETH/test USDC pools with active liquidity. The 0.3% pool at `0x46880b404CD35c165EDdefF7421019F8dD25F4Ad` quoted 3.614901 test USDC for 0.001 test WETH via QuoterV2. | Reuse this pool for the first collector flow. [Base contract addresses](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-base-deployments) |
+| BNB Smart Chain Testnet · 97 | The Uniswap Trading API omits chain 97. PancakeSwap v2’s published test CAKE/WBNB pair `0xa96818CA65B57bEc2155Ba5c81a70151f63300CD` returned reserves and its router quoted 0.001 test WBNB into test CAKE. | Use PancakeSwap as the BNB fee source. Choose a local release asset and verify a bridge for that exact asset before offering delivery off BNB. [PancakeSwap contracts and pair](https://docs.pancakeswap.finance/welcome-to-pancakeswap/how-to-guides/v3-v2-migration/migration/masterchef-v2) |
+
+**What needs deployment?** Share the exchange and its liquidity across customers on each chain. Provision an owner-controlled jar, releaser and payout configuration for each fee source that needs them. The Uniswap TJAR registry lists mainnets for Ethereum, Base and BNB. For these testnets, plan a JarX deployment from pinned upstream source, with its own published addresses and verified configuration before routing fees. Seed a shared pair only when the desired test tokens lack a usable route. [Official TJAR deployments](https://developers.uniswap.org/docs/protocols/tjar/deployments)
+
+**First cross-chain delivery.** Target a Base Sepolia release paid in Circle test USDC and delivery to an Ethereum Sepolia treasury. Verify the bridge, wallet authority and destination mint together before enabling the route. Circle lists BNB support for USYC only. Keep BNB collections on BNB until a route for the chosen settlement asset passes the same check. A pending transfer retains its original source receipt across retries. [Circle network and asset support](https://developers.circle.com/cctp/concepts/supported-chains-and-domains) · [Circle USDC addresses](https://developers.circle.com/stablecoins/usdc-contract-addresses)
+
+## Run locally
+
+The application uses Next.js 16.5.0 App Router, React 19.3.1, TypeScript and the EVM entry point of the 1Shot embedded wallet package. Install from the lockfile with Node 22 LTS and npm.
+
+```sh
+npm ci
+node node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port 3045
+```
+
+Open [the landing page](http://127.0.0.1:3045). To serve an optimized build, run `npm run build`, then use the same Node command with `start` in place of `dev`. Set `JARX_SESSION_SECRET` in the ignored `.env.local` to 32 random bytes encoded as hex. Keep it stable across restarts so existing sessions remain valid.
+
+For a real 1Shot passkey test, run `npm run dev:https` and open [JarX over HTTPS](https://localhost:3443/) in a regular browser tab. The first run uses Next.js and mkcert to set up a browser-trusted local development certificate. Run that setup only on your development machine. Keep the generated `certificates/` folder local. [Next.js HTTPS setup](https://nextjs.org/docs/app/api-reference/cli/next#using-https-during-development)
+
+## What you can try today
+
+1. **Follow a real release.** Click **Release trace**, select a token and inspect the payout receipt. Check the deposit map, asset list, and the recipient of 10,000 USDG against Ethereum. [Historical transaction](https://etherscan.io/tx/0xe9b8401455961e9587357b8f3c5f0fa9b547a1d0956e755e9bc4805f3044e55c#eventlog)
+2. **Inspect your own address without changing its configuration.** Select **Treasury wallet** to read USDC at a named block, or **Uniswap fee jar** to read its owner and releaser. For the historical example, inspect Ethereum jar `0xfee5fee50000062bd986e86502c5acdf989067a0`. The result has its own URL and a link back to setup.
+3. **Open the collector workspace.** On the landing page choose **Connect wallet**. Unlock 1Shot, approve the JarX sign-in message and click **Open workspace**. Refresh to check that the signed session restores. Use the wallet menu to disconnect. **Connect your treasury** checks and saves an address under your wallet. **Create a treasury** saves a Base Sepolia setup. After the shared factory is available, **Create with 1Shot** requests one transaction and shows the verified contracts and receipt. A real passkey ceremony requires your browser and authenticator. [Wallet quickstart](https://1shotapi.com/docs/quickstarts/1shot-wallet)
+
+## Run a treasury setup
+
+Use Node 22, PostgreSQL and Foundry. Set `DATABASE_URL` and `JARX_SESSION_SECRET` in the ignored local environment, then run `npm run db:migrate`. Migrations only write the dedicated `jarx` schema. Start JarX over trusted HTTPS for passkeys.
+
+1. **Save an address.** Choose **Connect your treasury**, select the chain and enter the public address. JarX checks the USDC balance or the jar interface at a named block. Refresh or sign back in with the same wallet to find it under **Saved addresses**.
+2. **Prepare the shared contracts.** Run `npm run contracts:prepare`. This builds the pinned upstream Uniswap contracts and the JarX collector factory. On a funded Base Sepolia project deployer, run `npm run deploy:base`. It reads `ALCHEMY_API_KEY` and `BASE_SEPOLIA_DEMO_PRIVATE_KEY`, verifies the chain and code, and writes `deployments/base-sepolia.json` with addresses, hashes and blocks. The private signed deployment intents live in the ignored `deployments/.intents` directory. Keep them for retries. For a hosted app, mount the public manifest in the server's deployments directory.
+3. **Create a treasury.** Open **Create a treasury** with a 1Shot wallet funded with Base Sepolia test ETH for gas. The wallet signs `createTreasury()`. JarX verifies the owner, active releaser, settlement asset, release price and payout vault from the creation block. The example price is 25 test USDC. When the project factory is pending, **Save setup** keeps your place. **Check deployment status** also recovers the original transaction after a lost browser response.
+4. **Check the build locally.** Run `npm run contracts:prepare`, `forge test`, `npm run test:storage`, `npm run test:setup`, `npm run build` and `npm run test:wallet`. The browser test needs installed Chrome and trusted local certificate files. The tests start disposable databases and a local EVM. The automated wallet provides test signatures. A final device check requires your own 1Shot passkey.
+
+## Contract verification
+
+Install Foundry and the npm dependencies. From this directory run:
+
+```powershell
+forge test
+$env:FOUNDRY_PROFILE = 'fork'
+forge test --fork-url https://mainnet.base.org --fork-block-number 65610838
+Remove-Item Env:FOUNDRY_PROFILE
+```
+
+The default suite has five tests covering vault ownership, retrying creation, two-token collection, allowance isolation and rejected deposits. The additional pinned-fork test calls the real Base TJAR factory to create a local jar and releaser. A separate buyer pays the release price. The test checks the vault credit, buyer balance and unselected token left in the jar. All six passed on 3 December 2026. The fork uses isolated fixture tokens and makes no public chain writes.
+
+On 4 December 2026, the production build, type check, contract suite, and database tests passed. A Chrome test with a fixture signer verified retrying a failed signature, private workspace access, saving an address, confirming treasury creation on a local EVM, and reopening the saved receipt. Dhruv confirmed that signing in with the live 1Shot wallet opened his workspace. Public Base Sepolia deployment is waiting for test ETH. [1Shot integration notes](./1SHOT_FEEDBACK.md)
+
+## Base Sepolia demo wallet
+
+| Item | Value |
+| --- | --- |
+| Network | Base Sepolia, chain ID **84532** |
+| Public demo address | `0x420D8d28098EC5581E2297e7333795E9FF575891` |
+| Purpose | Dedicated test deployer and demo funding account. Each visitor connects their own 1Shot wallet. |
+| Funding | Test ETH for deployment gas or wrapping into WETH. Test USDC can come from the [Circle faucet](https://faucet.circle.com/). |
+
+The public address was re-derived from the local environment after creation. Keep `BASE_SEPOLIA_DEMO_PRIVATE_KEY` and `UNISWAP_API_KEY` in the ignored `.env.local`. Neither belongs in a browser environment variable. The Next.js landing and read-only inspector require no private key.
+
+**Provenance.** Landing assets and the Ethereum replay originate in the earlier JarX prototype. The collector app entry, contract implementation and fork test belong to this edition. Disclose earlier assets and research when selecting the hackathon submission class. [Event rules](https://ethglobal.com/events/agenticmarkets/info/start)
