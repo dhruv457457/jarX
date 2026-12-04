@@ -1,0 +1,94 @@
+/* The scene is layered so the lettering stays sharp as the coins approach. */
+.scene::after { z-index:1; }
+.flow { transform:none; transition:none; }
+.particle-wake { position:absolute; left:0; top:0; width:216px; height:216px; pointer-events:none; z-index:2; }
+.coin-orbit { position:absolute; z-index:3; pointer-events:none; }
+.coin-orbit.eth { width:clamp(170px,20vw,340px); left:4%; top:43%; --launch-x:29vw; --turn:48deg; --landing: -6deg; --float:-7px; }
+.coin-orbit.usdt { width:clamp(210px,24vw,400px); right:2%; top:56%; --launch-x:-30vw; --turn:-54deg; --landing:6deg; --float:9px; }
+.coin-orbit img { display:block; width:100%; height:auto; filter:drop-shadow(0 15px 10px #0708069c); }
+@keyframes fly-in {
+  0% { opacity:0; transform:perspective(850px) translate3d(var(--launch-x),-13vh,-520px) rotateY(var(--turn)) rotateZ(-24deg) scale(.18); }
+  12% { opacity:.93; }
+  62% { opacity:1; transform:perspective(850px) translate3d(0,-1vh,32px) rotateY(-8deg) rotateZ(var(--landing)) scale(1.07); }
+  83% { transform:perspective(850px) translate3d(0,3px,-4px) rotateY(2deg) rotateZ(-1deg) scale(.99); }
+  100% { opacity:1; transform:none; }
+}
+@keyframes breathe-coin { from {transform:translateY(0) rotate(-1.5deg)} to {transform:translateY(var(--float)) rotate(1.5deg)} }
+@keyframes approach { from {transform:scale(1.24) translateY(4%); opacity:.27} to {transform:none; opacity:1} }
+@keyframes lift { from {opacity:0; transform:translateY(26px)} to {opacity:1; transform:none} }
+@keyframes unfold { from {opacity:.12; transform:perspective(750px) translateY(27px) rotateX(9deg) scale(.98)} to {opacity:1; transform:none} }
+@keyframes tile { from {opacity:.05; transform:translateY(14px) scale(.7)} to {opacity:1; transform:none} }
+@keyframes scan { from {clip-path:inset(0 100% 0 0); transform:translateX(-8px)} to {clip-path:inset(0);transform:none} }
+@keyframes digit { from {opacity:.15; transform:translateY(.86em)} to {opacity:1; transform:none} }
+@keyframes enter-side { from {opacity:.1; transform:translateX(-20px)} to {opacity:1; transform:none} }
+@keyframes wake-footer { from {opacity:.25; scale:1.1; translate:0 14%} to {opacity:1; scale:1; translate:0} }
+@keyframes sprout { from {transform:translateY(24px) rotate(-7deg) scale(.82); opacity:.15} to {opacity:1; transform:none} }
+
+html[data-motion=on] { --settle:cubic-bezier(.18,.75,.21,1); }
+[data-motion=on] .hero[data-intro] .coin-flight { animation:fly-in 1.85s cubic-bezier(.24,.68,.3,1) backwards; }
+[data-motion=on] .hero[data-intro] .usdt .coin-flight { animation-delay:.1s; animation-duration:2.02s; }
+[data-motion=on] .coin-orbit img { animation:breathe-coin 4.3s 2.05s ease-in-out infinite alternate; }
+[data-motion=on] .usdt img { animation-duration:5.2s; }
+.hero[data-sleep] .coin-orbit img { animation-play-state:paused; }
+[data-motion=on] .hero[data-intro] .flow { animation:approach 1.55s var(--settle) backwards; }
+[data-motion=on] .hero[data-intro] .hero-copy h1 { animation:lift .85s .36s var(--settle) backwards; }
+[data-motion=on] .hero[data-intro] .hero-copy > p { animation:lift .8s .53s var(--settle) backwards; }
+[data-motion=on] .hero[data-intro] .hero-actions { animation:lift .78s .68s var(--settle) backwards; }
+@media screen {
+  [data-motion=on] [data-entrance]:not(.arrived):not(:focus-within) { opacity:0; }
+}
+[data-motion=on] .arrived:is(h2,.intro-row,.map-detail,.policy-copy,.faq details,footer .wrap,.payout-band > div:first-child) { animation:lift .65s var(--settle) backwards; }
+[data-motion=on] .deposit-map.arrived button { animation:tile .55s var(--lag,0ms) var(--settle) backwards; }
+[data-motion=on] .casebook.arrived .case-nav button { animation:enter-side .48s var(--lag,0ms) var(--settle) backwards; }
+[data-motion=on] .casebook.arrived .case-panels,
+[data-motion=on] .check.arrived { animation:unfold .74s var(--settle) backwards; }
+[data-motion=on] .case-panel:not([hidden]) > h3,
+[data-motion=on] .case-panel:not([hidden]) > p { animation:enter-side .42s var(--settle) backwards; }
+[data-motion=on] .case-panel:not([hidden]) dl div,
+[data-motion=on] .check.arrived dl div { animation:enter-side .45s var(--lag,0ms) var(--settle) backwards; }
+.print-number strong.digits { display:flex; justify-content:center; overflow:hidden; padding-bottom:.05em; color:inherit; background:none; }
+.digits > i { display:inline-block; font:inherit; color:transparent; background:radial-gradient(circle,#ecece4 1.25px,transparent 1.8px) center/4px 4px; background-clip:text; -webkit-background-clip:text; }
+[data-motion=on] .print-number.arrived i { animation:digit .85s var(--lag,0ms) var(--settle) backwards; }
+[data-motion=on] .steps article.arrived { animation:lift .68s var(--lag,0ms) var(--settle) backwards; }
+[data-motion=on] .steps article.arrived img { animation:sprout .8s var(--lag,0ms) var(--settle) backwards; }
+[data-motion=on] .faq details[open] p { animation:lift .32s var(--settle) backwards; }
+[data-motion=on] .afterglow.arrived { animation:wake-footer .95s var(--settle) backwards; }
+[data-motion=on] .check.arrived #verdict { animation:scan .55s .22s ease-out backwards; }
+
+@supports (animation-timeline:view()) {
+  [data-motion=on] .hero { view-timeline-name:--hero-passage; }
+  @keyframes drift-away { to {translate:0 46px;scale:1.075} }
+  [data-motion=on] .coin-orbit { animation:drift-away linear both; animation-timeline:--hero-passage; animation-range:exit 0% exit 100%; }
+}
+
+nav a, .case-nav button { position:relative; }
+nav a::after { content:""; position:absolute; height:1px; background:var(--acid); bottom:-4px; left:0; right:0; transform:scaleX(0); transform-origin:left; }
+nav a:is(:hover,:focus-visible)::after { transform:scaleX(1); }
+.hero-actions .secondary:hover { border-color:#858a76; }
+[data-motion=on] :is(.hero-actions a,.navlab,.tokens button,.switch span,.steps article > img,.link img,.brand img,.deposit-map button,.faq summary,.faq summary::after) { transition:translate .22s ease,scale .22s ease,rotate .25s ease,background-color .2s,border-color .2s,color .2s; }
+[data-motion=on] nav a::after { transition:transform .24s; }
+[data-motion=on] :is(.hero-actions a,.navlab,.tokens button):active { scale:.965; }
+.faq summary::after,.faq details[open] summary::after { content:"+"; }
+.faq details[open] summary::after { rotate:45deg; }
+[data-motion=on] .switch input:checked + span { transition:background-color .28s,color .28s; }
+[data-motion=on] .deposit-map button { background-position:calc(50% + var(--push-x,0px)) calc(50% + var(--push-y,0px)); }
+@media (hover:hover) and (pointer:fine) {
+  [data-motion=on] :is(.tokens button,.navlab,.hero-actions a,.switch label span):hover { translate:0 -2px; }
+  [data-motion=on] .brand:hover img { rotate:-9deg; }
+  [data-motion=on] .link:hover img { translate:2px -2px; }
+  [data-motion=on] .steps article:hover img { translate:0 -6px; rotate:-3deg; scale:1.055; }
+  [data-motion=on] .faq summary:is(:hover,:focus-visible) { translate:4px 0; color:var(--acid); }
+  .case-nav button:hover { color:var(--fg); }
+}
+@media (max-width:760px) {
+  .coin-orbit.eth { width:clamp(100px,22vw,170px); left:-2%; top:10%; --launch-x:37vw; }
+  .coin-orbit.usdt { width:clamp(135px,28vw,215px); right:-2%; top:69%; --launch-x:-39vw; }
+  .print-number strong.digits { justify-content:flex-start; }
+}
+html[data-motion=off] { scroll-behavior:auto; }
+@media print {
+  .particle-wake,.motion { display:none !important; }
+  *,*::after { animation:none !important; }
+}
+
+.sr-value { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
