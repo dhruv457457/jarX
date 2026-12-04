@@ -1,0 +1,267 @@
+.wallet-action {
+  cursor: pointer;
+  border: 0;
+}
+
+.wallet-action:disabled, .workspace-primary:disabled {
+  cursor: wait;
+  opacity: .7;
+}
+
+.wallet-feedback {
+  font-size: .875rem;
+  color: #e4c57e;
+}
+
+.wallet-feedback:not(:empty) {
+  margin-top: .9rem;
+}
+
+.wallet-dialog {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  margin: auto;
+  width: min(400px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  color: #f3f2ed;
+  background: #191816;
+  border: 1px solid #5d4c31;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.wallet-dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+  backdrop-filter: none;
+}
+
+html:has(.wallet-dialog[open]) {
+  overflow: hidden;
+}
+
+.wallet-dialog-heading {
+  height: 50px;
+  padding: 0 .85rem 0 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.wallet-dialog-heading h2 {
+  font-size: .95rem;
+  font-weight: 650;
+  margin: 0;
+}
+
+.wallet-dialog-heading button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.wallet-dialog-heading button:hover {
+  border-color: #5d4c31;
+  background: #25211a;
+}
+
+.wallet-dialog-frame:not([hidden]) {
+  position: relative;
+  height: min(600px, calc(100dvh - 76px));
+}
+
+.wallet-dialog-status {
+  position: absolute;
+  z-index: 2;
+  inset: 50px 0 0;
+  display: grid;
+  place-items: center;
+  background: #191816;
+  pointer-events: none;
+}
+
+.wallet-dialog-error {
+  padding: 1rem 1rem 1.25rem;
+}
+
+.wallet-dialog-error > button {
+  margin-top: 1rem;
+  padding: .5rem .75rem;
+  border: 0;
+  border-radius: 6px;
+  background: #ffd164;
+  color: #181710;
+  font-weight: 600;
+}
+
+.wallet-dialog-error details {
+  margin-top: 1rem;
+  color: #d3cec3;
+  font-size: .85rem;
+}
+
+.wallet-dialog-error pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wallet-dialog-error details button {
+  padding: .35rem .65rem;
+  border: 1px solid #5d4c31;
+  border-radius: 6px;
+  color: inherit;
+  background: #25211a;
+}
+
+.wallet-dialog-error [role="status"]:not(:empty) {
+  margin-top: .6rem;
+}
+
+.workspace {
+  min-height: 100svh;
+  background: #111110;
+  color: #f3f2ed;
+}
+
+.workspace-content {
+  max-width: 920px;
+  padding-block: clamp(3rem, 8vw, 6rem);
+}
+
+.workspace-content h1 {
+  font-size: clamp(2.4rem, 5.5vw, 4.1rem);
+  line-height: 1.06;
+  letter-spacing: -.055em;
+}
+
+.workspace-content p {
+  margin-top: .65rem;
+  color: #c3bfb5;
+}
+
+.workspace-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 1rem;
+  margin-top: 2rem;
+}
+
+.workspace-options > a, .workspace-panel {
+  display: block;
+  padding: 1.35rem;
+  background: #191816;
+  border: 1px solid #39362f;
+  border-radius: 10px;
+}
+
+.workspace-options > a:hover {
+  border-color: #d7ad59;
+}
+
+.workspace-options h2 {
+  font-size: 1.2rem;
+  letter-spacing: -.025em;
+}
+
+.workspace-options span, .workspace-back {
+  display: inline-block;
+  color: #ffd164;
+  margin-top: 1rem;
+}
+
+.workspace-back {
+  margin: 0 0 1rem;
+}
+
+.workspace-panel {
+  max-width: 35rem;
+  margin-top: 1.5rem;
+}
+
+.workspace-panel form, .workspace-panel label {
+  display: grid;
+  gap: .5rem;
+}
+
+.workspace-panel form {
+  gap: 1rem;
+}
+
+.workspace-panel input, .workspace-panel select {
+  width: 100%;
+  background: #111110;
+  color: inherit;
+  border: 1px solid #514b40;
+  border-radius: 6px;
+  padding: .55rem .75rem;
+  font: inherit;
+}
+
+.workspace button, .workspace-account summary {
+  background: #211e18;
+  border: 1px solid #5d4c31;
+  border-radius: 7px;
+  padding: .55rem .85rem;
+}
+
+.workspace .workspace-primary, .workspace-panel form button {
+  background: #ffd164;
+  color: #181710;
+  border-color: #ffd164;
+  font-weight: 600;
+  justify-self: start;
+}
+
+.workspace-primary {
+  margin-top: 1.4rem;
+}
+
+.workspace-account {
+  margin-left: auto;
+  position: relative;
+}
+
+.workspace-account > div {
+  position: absolute;
+  top: calc(100% + .65rem);
+  right: 0;
+  width: min(19rem, 80vw);
+  display: grid;
+  gap: .7rem;
+  padding: .9rem;
+  background: #191816;
+  border: 1px solid #5d4c31;
+  border-radius: 9px;
+}
+
+.workspace code {
+  color: #ffe096;
+  overflow-wrap: anywhere;
+}
+
+.workspace-panel dd + dt {
+  margin-top: .85rem;
+}
+
+.setup-controls { display: flex; gap: .65rem; flex-wrap: wrap; margin-top: 1.15rem; }
+.setup-controls .workspace-primary { margin: 0; }
+.setup-details dl { margin: 1.25rem 0; }
+.setup-details dt, .sources-list small { font-size: .85rem; color: #bdb6a7; }
+.setup-details dd { overflow-wrap: anywhere; }
+.setup-details a, .source-read { color: #ffd164; }
+.setup-status:empty { display: none; }
+.workspace .setup-error { color: #ffd8a5; }
+.sources-list { max-width: none; }
+.sources-list > a { display: grid; gap: .3rem; border-top: 1px solid #38352e; padding: .85rem 0; }
+.sources-list small { margin-left: .7rem; }
+.sources-list h2 { margin-bottom: .75rem; }
+.workspace button:disabled { opacity: .6; cursor: wait; }
