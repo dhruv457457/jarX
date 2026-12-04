@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import http from "node:http";
+import https from "node:https";
+import { readFile, mkdtemp } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { spawn } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
+import { chromium, expect } from "@playwright/test";
+import EmbeddedPostgres from "embedded-postgres";
+import pg from "pg";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { toHex } from "viem";
+import { browserChain } from "./browser-chain.mjs";
+import { migrate } from "../scripts/migrate.mjs";
+
+async function listen(server: http.Server | https.Server) {
+  await new Promise<void>(ok => server.listen(0,"127.0.0.1",ok));
+  const address=server.address();
+  if (!address || typeof address==="string") throw new Error("Test listener failed");
+  return address.port;
+}
+async function port() {
+  const server=http.createServer(), value=await listen(server);
+  await new Promise<void>(ok=>server.close(()=>ok()));
+  return value;
+}
+const dbPort=await port(), appPort=await port(), password=randomBytes(16).toString("hex");
+const directory=await mkdtemp(join(tmpdir(),"jarx-wallet-pg-"));
+const db = new EmbeddedPostgres({databaseDir:directory,port:dbPort,user:"postgres",password,persistent:false,onLog:()=>{},onError:()=>{}});
+let evm: Awaited<ReturnType<typeof browserChain>> | undefined;
+const manifests=await mkdtemp(join(tmpdir(),"jarx-browser-contracts-"));
+const rpc = http.createServer(async(req,res)=>{
+  let body=""; for await(const chunk of req) body+=chunk;
+  if(evm){
+    const upstream=await fetch(evm.url,{method:"POST",body,headers:{"Content-Type":"application/json"}});
+    res.setHeader("content-type","application/json");res.end(await upstream.text());return;
+  }
+  const r=JSON.parse(body);
+  const result = r.method==="eth_chainId" ? "0x14a34" : r.method==="eth_blockNumber" ? "0x123" : toHex(3250000n,{size:32});
+  res.setHeader("content-type","application/json"); res.end(JSON.stringify({jsonrpc:"2.0",id:r.id,result}));
+});
+const rpcPort=await listen(rpc);
+const tls=https.createServer({cert:await readFile("certificates/localhost.pem"),key:await readFile("certificates/localhost-key.pem")},(req,res)=>{
+  const upstream=http.request({hostname:"127.0.0.1",port:appPort,path:req.url,method:req.method,headers:{...req.headers,"x-forwarded-proto":"https"}},reply=>{
+    res.writeHead(reply.statusCode ?? 500,reply.headers); reply.pipe(res);
+  });
+  upstream.on("error",()=>{res.writeHead(503);res.end()}); req.pipe(upstream);
+});
+const url="https://localhost:"+await listen(tls);
+const databaseUrl=`postgres://postgres:${password}@127.0.0.1:${dbPort}/postgres`;
+const env={...process.env,DATABASE_URL:databaseUrl,JARX_SESSION_SECRET:randomBytes(32).toString("hex"),
+  JARX_DEPLOYMENTS_DIR:manifests,BASE_SEPOLIA_RPC_URL:"http://127.0.0.1:"+rpcPort};
+let server: ReturnType<typeof spawn> | undefined;
+let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+try {
+  await db.initialise(); await db.start();
+  const sql=new pg.Client({connectionString:databaseUrl});
+  await sql.connect(); try { await migrate(sql); } finally { await sql.end(); }
+  server=spawn(process.execPath,[resolve("node_modules/next/dist/bin/next"),"start","-H","127.0.0.1","-p",String(appPort)],{env,windowsHide:true,stdio:"ignore"});
+  let up=false;
+  for(let i=0;i<80 && !up;i++) { up=await fetch("http://127.0.0.1:"+appPort+"/api/session").then(r=>r.status===401).catch(()=>false); if(!up) await delay(150); }
+  assert.ok(up,"Test server must be running with a production build");
+  browser=await chromium.launch({channel:"chrome",headless:true});
+  const ctx=await browser.newContext();
+  let account=privateKeyToAccount(generatePrivateKey());
+  const challenges: string[]=[];
+  let connects=0, failOnce=true, selectedChain="0x13b2";
+  await ctx.exposeBinding("fixtureWalletRequest",async({frame},method:string,params:unknown[])=>{
+    assert.equal(new URL(frame.url()).hostname,"wallet.1shotapi.com");
+    if(method==="eth_requestAccounts"){connects++;return [account.address]}
+    if(method==="eth_accounts") return [account.address];
+    if(method==="eth_chainId") return selectedChain;
+    if(method==="wallet_switchEthereumChain") {selectedChain=(params[0] as {chainId:string}).chainId;return null;}
+    if(method==="eth_sendTransaction" && evm) return evm.submit(params[0] as Parameters<typeof evm.submit>[0]);
+    if(method==="personal_sign"){
+      assert.equal(selectedChain,"0x14a34");
+      challenges.push(String(params[0]));
+      if(failOnce){failOnce=false;throw new Error("NotAllowedError: authenticator did not complete");}
+      // 1Shot's personal_sign handler passes string input through to its EIP-191 signer.
+      return account.signMessage({message:String(params[0])});
+    }
+    return null;
+  });
+  // Only the external signer transport is replaced. Cookies, challenge generation,
+  // verification, HTTPS, route handling, persistence and browser navigation are real.
+  await ctx.route("https://wallet.1shotapi.com/**",route=>route.fulfill({contentType:"text/html",body:`<!doctype html><body><script>
+    window.addEventListener("message",async event=>{
+      const m=event.data;
+      if(!m || m.type!=="application/x-postmate-v1+json" || event.source!==parent) return;
+      const send=payload=>parent.postMessage({type:m.type,...payload},event.origin);
+      if(m.postmate==="handshake"){send({postmate:"handshake-reply"});return;}
+      if(m.postmate!=="call" || !m.data) return;
+      const q=typeof m.data==="string"?JSON.parse(m.data):m.data;
+      let envelope;
+      try {envelope={callId:q.callId,success:true,result:await window.fixtureWalletRequest(q.method,q.params)};}
+      catch(e){envelope={callId:q.callId,success:false,error:{code:-32603,message:"NotAllowedError: authenticator did not complete"}};}
+      send({postmate:"emit",value:{name:"ows:rpcCallback",data:JSON.stringify(envelope)}});
+    });
+    </script>`}));
+  const page=await ctx.newPage();
+  await page.goto(url);
+  assert.equal(await page.evaluate(()=>window.isSecureContext),true);
+  await page.getByRole("button",{name:"Connect wallet",exact:true}).first().click();
+  await expect(page.getByRole("button",{name:"Retry signature"})).toBeVisible({timeout:20000});
+  assert.equal(await page.evaluate(async () => (await fetch("/api/session")).status),401);
+  await page.getByRole("button",{name:"Retry signature"}).click();
+  await page.getByRole("link",{name:"Open workspace"}).first().click();
+  await expect(page.getByRole("heading",{name:"Choose your treasury"})).toBeVisible();
+  assert.equal(await page.evaluate(async () => (await fetch("/api/workspace",{headers:{"x-jarx-account":"0x0000000000000000000000000000000000000001"}})).status),401);
+  assert.equal(connects,1); assert.equal(challenges.length,2); assert.notEqual(challenges[0],challenges[1]);
+  assert.ok(challenges.every(message => message.startsWith(new URL(url).host + " wants you to sign in")));
+  const missingChallenge = await page.evaluate(async () => {
+    const response = await fetch("/api/session", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "verify", signature: "0x12" }),
+    });
+    return { status: response.status, reason: (await response.json()).reason };
+  });
+  assert.deepEqual(missingChallenge, { status: 401, reason: "challenge_unavailable" });
+  await page.getByRole("link",{name:/Connect your treasury/}).click();
+  await page.getByLabel("Public address").fill(account.address);
+  await page.getByRole("button",{name:"Check and save address"}).click();
+  await expect(page.getByText(/3.25 USDC at block 291/)).toBeVisible();
+  await page.getByRole("link",{name:/Inspect →/}).click();
+  await expect(page.getByText("3.25 USDC",{exact:true})).toBeVisible();
+  await expect(page.getByRole("link",{name:"← Back to your workspace"})).toHaveAttribute("href","/workspace?setup=connect");
+  await page.getByRole("link",{name:"← Back to your workspace"}).click();
+  await expect(page.getByRole("heading",{name:"Connect your treasury"})).toBeVisible();
+  await page.getByRole("link",{name:"← Your workspace"}).click();
+  await page.getByRole("link",{name:/Create a treasury/}).click();
+  await expect(page.getByRole("heading",{name:"Create a treasury"})).toBeVisible();
+  {
+    await page.getByRole("button",{name:"Save setup",exact:true}).click();
+    await expect(page.getByText(/Setup saved/)).toBeVisible();
+  }
+  await page.reload();
+  await expect(page.getByRole("heading",{name:"Create a treasury"})).toBeVisible();
+  assert.equal(challenges.length,2);
+  evm=await browserChain(await port(),manifests,account);
+  await page.getByRole("button",{name:"Check deployment status"}).click();
+  await page.getByRole("button",{name:"Create with 1Shot"}).click();
+  await expect(page.getByRole("heading",{name:"Deployment confirmed"})).toBeVisible({timeout:30000});
+  const receipt=await page.getByRole("link",{name:/View creation receipt/}).getAttribute("href");
+  assert.match(receipt ?? "",/\/tx\/0x[0-9a-f]{64}$/);
+  await page.reload();
+  await expect(page.getByRole("link",{name:/View creation receipt/})).toHaveAttribute("href",receipt!);
+  await page.getByRole("link",{name:"← Your workspace"}).click();
+  await expect(page.getByRole("heading",{name:"Saved addresses"})).toBeVisible();
+  await page.getByLabel("Wallet account").click();
+  await page.getByRole("button",{name:"Disconnect wallet"}).click();
+  await expect(page.getByRole("heading",{name:"Open your workspace"})).toBeVisible();
+  account=privateKeyToAccount(generatePrivateKey());
+  await page.getByRole("button",{name:"Connect wallet",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Choose your treasury"})).toBeVisible();
+  assert.equal(await page.getByRole("heading",{name:"Saved addresses"}).count(),0);
+  console.log("PASS signature-only retry and fresh challenge, no private access before signing, signed reload, source inspection, saved setup, on-chain wallet creation on local EVM, receipt reload and second-wallet isolation.");
+} catch(error) {
+  const page=browser?.contexts()[0]?.pages()[0];
+  if(page) console.error("Browser stopped at",new URL(page.url()).pathname, (await page.locator("main").innerText({timeout:1500}).catch(()=>"")).slice(0,700));
+  throw error;
+} finally {
+  await browser?.close(); server?.kill(); evm?.close();
+  tls.closeAllConnections(); tls.close(); rpc.closeAllConnections(); rpc.close();
+  await db.stop();
+}
