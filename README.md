@@ -78,8 +78,8 @@ The project test wallet ran a public Base Sepolia payout from swap to claim. The
 
 Open **In your fee jar** and select **Check buyer decision**. The buyer values WETH with the existing Uniswap pool and counts USDC held in the jar at face value. It takes 1% off the WETH quote, includes the current release price and protocol fee, and budgets for Base gas, including L1 fees and a possible resale. It waits unless the estimate leaves at least 0.05 test USDC after those costs. Unknown assets stay in the jar. The last check is saved with its block and time.
 
-- Run one read-only check with `npm run buyer -- --owner <collector-wallet>`. Add `--watch` to repeat the check every five minutes and save its result in the workspace.
-- To buy one qualifying basket, set a separate funded `JARX_BUYER_PRIVATE_KEY` in the ignored environment and run `npm run buyer -- --owner <collector-wallet> --execute --max-usdc 25 --max-gas-eth 0.001`. The buyer uses Base Sepolia, approves the exact amount, rechecks the basket before bidding, and verifies the vault credit and received tokens. Actual L1 fees can change while a transaction is pending.
+- Run one read-only check with `node --env-file=.env.local --import tsx scripts/buyer.mts --owner YOUR_WALLET`. Add `--watch` to repeat the check every five minutes and save its result in the workspace.
+- To buy one qualifying basket, set a separate funded `JARX_BUYER_PRIVATE_KEY` in the ignored environment and add `--execute --max-usdc 25 --max-gas-eth 0.001` to the same command. The buyer uses Base Sepolia, approves the exact amount, rechecks the basket before bidding, and verifies the vault credit and received tokens. Actual L1 fees can change while a transaction is pending.
 - If submission is uncertain, rerun against the same wallet and collector to reconcile the saved hash. A pending or unverified transaction blocks another send. The buyer receives the released assets. Resale execution and cross-chain delivery are future work.
 
 ## Contract verification
