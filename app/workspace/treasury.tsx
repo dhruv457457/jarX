@@ -9,12 +9,14 @@ import { VaultBalance } from "./vault-balance";
 import { TreasurySwap } from "./treasury-swap";
 import { JarSettlement } from "./jar-settlement";
 import { useWallet } from "../wallet";
+import { swapVenues } from "../../lib/swap-types";
 
 type Result = WorkspaceData & {
   notice?: string; inspection?: { balance?: string; block: string; releaser?: string };
   request?: { lease: string; to: Address; data: Hex };
 };
-const networks: Record<number,string> = { 84532: "Base Sepolia", 8453: "Base", 1: "Ethereum" };
+const networks: Record<number,string> = { 84532: "Base Sepolia", 11155111: "Ethereum Sepolia",
+  97: "BNB Smart Chain Testnet", 8453: "Base", 1: "Ethereum" };
 function publicLink(source: Source) {
   return "/inspect?" + new URLSearchParams({ from:"workspace", chain:String(source.chain), jar:source.address, kind:source.kind });
 }
@@ -27,6 +29,7 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [settlementVersion, setSettlementVersion] = useState(0);
+  const [addressKind, setAddressKind] = useState("treasury");
   const refreshSettlement = useCallback(() => setSettlementVersion(version => version+1), []);
   const pending = useRef(false);
   const version = useRef(0);
@@ -56,7 +59,7 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
       const result = await work();
       if (current === version.current) {
         setState(result);
-        if (result.notice) setMessage(result.notice);
+        setMessage(result.notice ?? "");
       }
     } catch (error) {
       if (current === version.current) setError(error instanceof Error ? error.message : "This request didn’t complete.");
@@ -75,7 +78,7 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
           const result = await call("reconcile",{},controller.signal);
           if (!controller.signal.aborted && current === version.current) {
             setState(result);
-            if (result.notice) setMessage(result.notice);
+            if (result.notice || result.job?.proof) setMessage(result.notice ?? "");
           }
         } catch { /* The receipt and manual refresh remain available during RPC outages. */ }
       }
@@ -154,21 +157,34 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
   return <>
     {choice && <Link className="workspace-back" href="/workspace">← Your workspace</Link>}
     {choice === "connect" ? <>
-      <div className="treasury-title"><h1>Connect your treasury</h1><p>Save a public treasury or jar to inspect on-chain balances and configuration.</p></div>
+      <div className="treasury-title"><h1>Watch an existing address</h1><p>Save a public treasury or fee jar to view its on-chain details.</p></div>
       <section className="workspace-panel"><form onSubmit={save}>
-        <label>Address type<select name="kind"><option value="treasury">Treasury wallet</option><option value="jar">Uniswap fee jar</option></select></label>
-        <label>Network<select name="chain">{[84532,8453,1].map(id=><option key={id} value={id}>{networks[id]}</option>)}</select></label>
+        <label>Address type<select name="kind" value={addressKind} onChange={event=>setAddressKind(event.target.value)}>
+          <option value="treasury">Treasury wallet</option><option value="jar">Fee jar</option></select></label>
+        <label>Network<select name="chain">{(addressKind === "jar" ? [84532,11155111,97,8453,1] : [84532,11155111,8453,1])
+          .map(id=><option key={id} value={id}>{networks[id]}</option>)}</select></label>
         <label>Public address<input name="address" required pattern="0x[0-9a-fA-F]{40}" placeholder="0x…" autoComplete="off" spellCheck={false} /></label>
         <button className="workspace-primary" disabled={busy}>Check and save address</button></form>{status}</section>{sources}
     </> : proof ? <CreatedTreasury proof={proof}>
-      <VaultBalance key={proof.vault} proof={proof} settlementVersion={settlementVersion} />
+      {status}
+      <section className="source-workbench" aria-labelledby="source-workbench-title">
+        <div className="vault-head"><div><h2 id="source-workbench-title">Swap and collect a fee</h2>
+          <p>Choose a test network and review the output and the app fee before you trade.</p></div>
+          <Link className="workspace-secondary" href="/workspace?setup=connect" onClick={()=>setAddressKind("jar")}>Add a fee jar</Link>
+        </div>
+        <div className="source-cards">
+          {swapVenues.map(venue=><TreasurySwap key={venue.chain} venue={venue} owner={owner}
+            jar={venue.chain === proof.chainId ? proof.jar : undefined} sources={state.sources}
+            onFeeConfirmed={refreshSettlement} />)}
+        </div>
+      </section>
       <JarSettlement proof={proof} refresh={settlementVersion} onRelease={refreshSettlement} />
-      <TreasurySwap key={proof.jar} proof={proof} onFeeConfirmed={refreshSettlement} />
+      <VaultBalance key={proof.vault} proof={proof} settlementVersion={settlementVersion} onClaim={refreshSettlement} />
       {sources}
-      <Link href="/workspace?setup=connect" className="workspace-secondary treasury-watch-link">Watch an existing address</Link>
     </CreatedTreasury> : choice === "create" ? <SetupReview data={state} busy={busy} walletOpen={walletOpen}
       onCreate={()=>void action(create)} onSave={()=>void action(()=>call("start"))}
       onCheck={()=>void action(checkSetup, "Checking Base Sepolia…")}>{status}</SetupReview>
-    : <><TreasuryChoices saved={Boolean(job)} />{sources}</>}
+    : <><TreasuryChoices saved={Boolean(job)} busy={busy}
+      onFind={()=>void action(()=>call("find"),"Looking up your wallet on Base Sepolia…")} />{status}{sources}</>}
   </>;
 }

@@ -6,7 +6,8 @@ import { randomBytes } from "node:crypto";
 import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
 import { migrate } from "../scripts/migrate.mjs";
-import { claim, attach, workspaceState, startJob, recordSubmission, recordSwap, recentSwaps } from "../lib/workspace-store";
+import { claim, attach, workspaceState, startJob, recordSubmission, recordSwap, recentSwaps,
+  recordPayout, payoutActivity } from "../lib/workspace-store";
 import { createServer } from "node:net";
 
 const probe = createServer();
@@ -42,6 +43,17 @@ try {
   await Promise.all([recordSwap(a,swap),recordSwap(a,swap)]);
   assert.deepEqual(await recentSwaps(a),[swap]);
   assert.deepEqual(await recentSwaps(b),[]);
+  await recordSwap(a,swap,97);
+  assert.deepEqual(await recentSwaps(a,97),[swap]);
+  assert.deepEqual(await recentSwaps(a,11155111),[]);
+  const release = {amount:"25000000",block:"103",blockHash:hash};
+  const withdrawal = {amount:"10000000",block:"104",blockHash:hash};
+  await recordPayout(a,"release",hash,release);
+  await Promise.all([recordPayout(a,"claim",hash,withdrawal),recordPayout(a,"claim",hash,withdrawal)]);
+  assert.deepEqual(await payoutActivity(a),{claimed:"10000000",receipts:[
+    {kind:"claim",hash,amount:"10000000"},{kind:"release",hash,amount:"25000000"},
+  ]});
+  assert.deepEqual(await payoutActivity(b),{claimed:"0",receipts:[]});
   console.log("PASS migrations twice, wallet isolation, concurrent setup, lease and durable hash");
 } finally {
   await client.end();

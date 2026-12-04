@@ -1,15 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { formatEther, formatUnits, isHash, parseEther, type Hex } from "viem";
-import { buildSwap, swapFee, swapMax, swapMin, swapRouter, type SwapReceipt } from "../../lib/swap-types";
-import { testUsdc, type TreasuryProof } from "../../lib/treasury-types";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { formatEther, formatUnits, isAddressEqual, isHash, parseEther, type Address, type Hex } from "viem";
+import { buildSwap, swapFee, swapMax, swapMin, type SwapVenue, type SwapReceipt } from "../../lib/swap-types";
+import { type Source } from "../../lib/treasury-types";
 import { useWallet } from "../wallet";
 
 type Quote = {
-  minimum: string; output: string; fee: string; deadline: number; block: string; funded: boolean; balance: string;
+  minimum: string; output: string; fee: string; deadline: number; block: string; funded: boolean; balance: string; recipient: Address;
 };
-const explorer = "https://sepolia.basescan.org/tx/";
 
 function readPending(key: string) {
   try {
@@ -24,16 +23,27 @@ function clearPending(key: string, hash: Hex) {
   } catch { /* The receipt stays available in the wallet. */ }
 }
 
-export function TreasurySwap({ proof, onFeeConfirmed }: { proof: TreasuryProof; onFeeConfirmed: () => void }) {
+export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
+  venue: SwapVenue; owner: Address; jar?: Address; sources: Source[]; onFeeConfirmed: () => void;
+}) {
   const { sendTreasuryTransaction } = useWallet();
-  const owner = proof.collector;
-  const key = `jarx.swap.${proof.chainId}.${owner}.${proof.jar}`;
+  const id = useId();
+  const explorer = venue.explorer + "/tx/";
+  const key = `jarx.swap.${venue.chain}.${owner}.${jar ?? owner}`;
+  const [selected, setSelected] = useState("");
+  const available = sources.filter(source=>source.chain === venue.chain && source.kind === "jar");
+  const recipient = jar ?? available.find(source=>source.address === selected)?.address ?? owner;
+  const direct = !jar && !selected;
+  const wrappedLabel = "test " + venue.wrappedSymbol;
+  const outputLabel = "test " + venue.outputSymbol;
+  const amountMessage = `Enter 0.0001 to 0.01 test ${venue.native}.`;
   const [amount, setAmount] = useState("0.001");
   const [quote, setQuote] = useState<Quote | null>(null);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [pending, setPending] = useState(() => readPending(key));
   const [history, setHistory] = useState<SwapReceipt[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
   const [error, setError] = useState("");
   const [historyError, setHistoryError] = useState("");
   const [notice, setNotice] = useState("");
@@ -57,7 +67,7 @@ export function TreasurySwap({ proof, onFeeConfirmed }: { proof: TreasuryProof; 
     const controller = new AbortController();
     async function load() {
       try {
-        const result = await fetch("/api/workspace/swaps", {
+        const result = await fetch("/api/workspace/swaps?chain="+venue.chain, {
           headers:{"X-JarX-Account":owner}, signal:controller.signal,
         });
         if (!result.ok) throw new Error();
@@ -72,7 +82,7 @@ export function TreasurySwap({ proof, onFeeConfirmed }: { proof: TreasuryProof; 
     }
     void load();
     return () => controller.abort();
-  }, [owner, pending, retry]);
+  }, [owner, pending, retry, venue.chain]);
 
   useEffect(() => {
     if (!pending) return;
@@ -84,7 +94,7 @@ export function TreasurySwap({ proof, onFeeConfirmed }: { proof: TreasuryProof; 
         const response = await fetch("/api/workspace/swaps", {
           method:"POST", signal:controller.signal,
           headers:{"X-JarX-Account":owner,"Content-Type":"application/json"},
-          body:JSON.stringify({action:"verify",hash}),
+          body:JSON.stringify({action:"verify",hash,chain:venue.chain}),
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error);
@@ -100,7 +110,7 @@ export function TreasurySwap({ proof, onFeeConfirmed }: { proof: TreasuryProof; 
           onFeeConfirmed();
         } else {
           setNotice("");
-          setError(result.status === "reverted" ? "The swap reverted on Base Sepolia." : "This receipt did not match a fee-paying swap for your jar.");
+          setError(result.status === "reverted" ? `The swap reverted on ${venue.network}.` : "This receipt did not match a swap and fee for your workspace.");
         }
         clearPending(key,hash);
         setPending(null);
@@ -116,19 +126,19 @@ export function TreasurySwap({ proof, onFeeConfirmed }: { proof: TreasuryProof; 
       controller.abort();
       clearTimeout(timer);
     };
-  }, [key, owner, pending, retry, onFeeConfirmed]);
+  }, [key, owner, pending, retry, onFeeConfirmed, venue.chain, venue.network, wrappedLabel]);
 
   async function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (inFlight.current || pending) return;
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     if (!/^[0-9]{1,2}(?:\.[0-9]{1,18})?$/.test(amount)) {
-      setError("Enter 0.0001 to 0.01 test ETH.");
+      setError(amountMessage);
       return;
     }
     const units = parseEther(amount);
     if (units < swapMin || units > swapMax) {
-      setError("Enter 0.0001 to 0.01 test ETH.");
+      setError(amountMessage);
       return;
     }
     inFlight.current = true;
@@ -140,7 +150,7 @@ export function TreasurySwap({ proof, onFeeConfirmed }: { proof: TreasuryProof; 
         setQuote(null);
         const response = await fetch("/api/workspace/swaps", {
           method:"POST", headers:{"X-JarX-Account":owner,"Content-Type":"application/json"},
-          body:JSON.stringify({action:"quote",amount:String(units)}),
+          body:JSON.stringify({action:"quote",amount:String(units),chain:venue.chain,...(selected ? {recipient:selected} : {})}),
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error);
@@ -154,9 +164,9 @@ export function TreasurySwap({ proof, onFeeConfirmed }: { proof: TreasuryProof; 
       const previous = readPending(key);
       if (previous) { setPending(previous); setQuote(null); return; }
       const minimum = BigInt(quote.minimum);
-      if (minimum <= 0n || BigInt(quote.fee) !== swapFee(units)) throw new Error("The quote doesn’t match this swap.");
-      const data = buildSwap(owner, proof.jar, testUsdc, units, minimum, BigInt(quote.deadline));
-      const hash = await sendTreasuryTransaction(owner, swapRouter, data, units);
+      if (minimum <= 0n || BigInt(quote.fee) !== swapFee(units) || !isAddressEqual(quote.recipient,recipient)) throw new Error("The quote doesn’t match this swap.");
+      const data = buildSwap(owner,recipient,venue.outputToken,units,minimum,BigInt(quote.deadline),venue);
+      const hash = await sendTreasuryTransaction(owner,venue.router,data,units,venue.chain);
       trackReceipt(hash);
       setQuote(null);
     } catch (err) {
@@ -165,19 +175,30 @@ export function TreasurySwap({ proof, onFeeConfirmed }: { proof: TreasuryProof; 
     } finally { inFlight.current = false; setBusy(false); }
   }
 
-  return <section className="swap-workbench" aria-labelledby="treasury-swap-title">
-    <form className="treasury-review swap-form" onSubmit={review}>
-      <h2 id="treasury-swap-title">Swap and collect a fee</h2>
-      <p>Swap test ETH for test USDC on Uniswap v3. Your fee jar receives 0.2% of the input in test WETH.</p>
-      <label htmlFor="swap-amount">Pay in test ETH</label>
-      <input id="swap-amount" name="amount" inputMode="decimal" autoComplete="off" required value={amount}
+  return <article className="treasury-review source-card" aria-labelledby={id+"-title"}>
+    <header className="source-card-heading">
+      <span className="source-network-mark" data-chain={venue.chain} aria-hidden="true">{venue.chain === 97 ? "◆" : venue.chain === 84532 ? "▰" : "♦"}</span>
+      <div><p>{venue.network}</p><h3 id={id+"-title"}>{venue.dex} <small>v3</small></h3></div>
+    </header>
+    <form className="swap-form" onSubmit={review}>
+      <p className="source-pair">{venue.native} <span aria-hidden="true">→</span> {venue.outputSymbol}</p>
+      {jar ? <p>App fee · 0.2% in {wrappedLabel} to your jar.</p>
+        : <label>App fee destination
+          <select value={selected} disabled={busy || Boolean(pending)} onChange={event=>{setSelected(event.target.value);setQuote(null);setError("");}}>
+            <option value="">Connected wallet</option>
+            {available.map(source=><option key={source.address} value={source.address}>Saved jar · {source.address.slice(0,8)}…{source.address.slice(-4)}</option>)}
+          </select>
+        </label>}
+      {!jar && <p>App fee · 0.2% in {wrappedLabel} to {direct ? "your wallet" : "the selected jar"}.</p>}
+      <label htmlFor={id+"-amount"}>Pay in test {venue.native}</label>
+      <input id={id+"-amount"} name="amount" inputMode="decimal" autoComplete="off" required value={amount}
         disabled={busy || Boolean(pending)} onChange={e => { setAmount(e.target.value); setQuote(null); setError(""); }} />
       {quote && <dl className="treasury-facts">
-        <div><dt>Expected in your wallet</dt><dd>{formatUnits(BigInt(quote.output),6)} test USDC</dd></div>
-        <div><dt>Minimum received</dt><dd>{formatUnits(BigInt(quote.minimum),6)} test USDC</dd></div>
-        <div><dt>App fee to your jar</dt><dd>{formatEther(BigInt(quote.fee))} test WETH</dd></div>
+        <div><dt>Expected in your wallet</dt><dd>{formatUnits(BigInt(quote.output),venue.decimals)} {outputLabel}</dd></div>
+        <div><dt>Minimum received</dt><dd>{formatUnits(BigInt(quote.minimum),venue.decimals)} {outputLabel}</dd></div>
+        <div><dt>App fee to your {direct ? "wallet" : "jar"}</dt><dd>{formatEther(BigInt(quote.fee))} {wrappedLabel}</dd></div>
       </dl>}
-      {quote && !quote.funded && <p role="status">This wallet has {quote.balance} test ETH. Add enough Base Sepolia test ETH for the swap input, then refresh the quote. 1Shot shows the network fee separately.</p>}
+      {quote && !quote.funded && <p role="status">This wallet has {quote.balance} test {venue.native}. Add funds on {venue.network} and refresh. 1Shot shows the network fee separately.</p>}
       <div className="vault-actions">
         {quote && !quote.funded ? <button type="submit" data-action="quote" disabled={busy}>Refresh quote</button> :
           <button className="workspace-primary" type="submit" disabled={busy || Boolean(pending)}>
@@ -186,7 +207,7 @@ export function TreasurySwap({ proof, onFeeConfirmed }: { proof: TreasuryProof; 
         {quote?.funded && <button type="submit" data-action="quote" disabled={busy}>Refresh quote</button>}
       </div>
       {pending && <div className="claim-receipt">
-        <p role="status">Checking swap receipt. <a className="treasury-link" href={explorer+pending} target="_blank" rel="noreferrer">View on BaseScan ↗</a></p>
+        <p role="status">Checking swap receipt. <a className="treasury-link" href={explorer+pending} target="_blank" rel="noreferrer">View transaction ↗</a></p>
         <button type="button" onClick={() => {
           clearPending(key,pending);
           setPending(null);
@@ -197,25 +218,28 @@ export function TreasurySwap({ proof, onFeeConfirmed }: { proof: TreasuryProof; 
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert" className="setup-error">{error}</p>}
     </form>
-    <section className="swap-activity" aria-labelledby="swap-activity-title">
-      <h2 id="swap-activity-title">App fee activity</h2>
+    <section className="swap-activity" aria-label={venue.network + " fee activity"}>
+      <h4>Recent fees</h4>
       {historyError ? <p role="status">{historyError} <button type="button" onClick={() => setRetry(value => value+1)}>Retry</button></p>
         : !history.length ? <p>Your first confirmed swap fee will appear here.</p>
-        : <ul>{history.map(receipt => <li key={receipt.hash+":"+receipt.index}>
-          <div><strong>{formatEther(BigInt(receipt.fee))} test WETH</strong>
-            <p>App swap fee · {formatEther(BigInt(receipt.input))} test ETH → {formatUnits(BigInt(receipt.output),6)} test USDC</p></div>
+        : <ul>{(showHistory ? history : history.slice(0,3)).map(receipt => <li key={receipt.hash+":"+receipt.index}>
+          <div><strong>{formatEther(BigInt(receipt.fee))} {wrappedLabel}</strong>
+            <p>{formatEther(BigInt(receipt.input))} {venue.native} → {formatUnits(BigInt(receipt.output),venue.decimals)} {venue.outputSymbol}</p></div>
           <a className="treasury-link" href={explorer+receipt.hash} target="_blank" rel="noreferrer">View swap receipt ↗</a>
         </li>)}</ul>}
+      {history.length > 3 && <button type="button" aria-expanded={showHistory} onClick={()=>setShowHistory(value=>!value)}>
+        {showHistory ? "Show fewer receipts" : "Show more receipts"}
+      </button>}
       <details className="contract-details"><summary>Find a swap receipt</summary>
         <form className="swap-recovery" onSubmit={findReceipt}>
-          <label htmlFor="swap-receipt">Base Sepolia transaction hash</label>
+          <label htmlFor={id+"-receipt"}>Transaction hash</label>
           <div className="vault-actions">
-            <input id="swap-receipt" name="receipt" autoComplete="off" spellCheck={false} required
+            <input id={id+"-receipt"} name="receipt" autoComplete="off" spellCheck={false} required
               pattern="0x[0-9a-fA-F]{64}" placeholder="0x…" />
             <button type="submit" disabled={busy || Boolean(pending)}>Check receipt</button>
           </div>
         </form>
       </details>
     </section>
-  </section>;
+  </article>;
 }

@@ -4,7 +4,7 @@ import {
   TransactionReceiptNotFoundError, type Hex,
 } from "viem";
 import { requestOrigin, sessionOwner } from "../../../../lib/session-request";
-import { workspaceState } from "../../../../lib/workspace-store";
+import { recordPayout, workspaceState } from "../../../../lib/workspace-store";
 import { baseClient } from "../../../../lib/treasury-chain";
 import { baseTestId, testUsdc, vaultAbi } from "../../../../lib/treasury-types";
 
@@ -62,7 +62,14 @@ export async function GET(request: NextRequest) {
     const transfer = parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs: receipt.logs }).find(log =>
       isAddressEqual(log.address, testUsdc) && isAddressEqual(log.args.from, proof.vault) &&
       isAddressEqual(log.args.to, owner) && log.args.value === withdrawal?.args.amount);
-    if (!transfer) return json({ ...result, claim: { status: "unverified" } });
+    if (!transfer || transfer.args.value === 0n || receipt.blockNumber < BigInt(proof.block)) {
+      return json({ ...result, claim: { status: "unverified" } });
+    }
+    const block = await client.getBlock({blockNumber:receipt.blockNumber});
+    if (block.hash !== receipt.blockHash) return json({...result,claim:{status:"pending"}});
+    await recordPayout(owner,"claim",receipt.transactionHash,{
+      amount:String(transfer.args.value),block:String(receipt.blockNumber),blockHash:receipt.blockHash,
+    });
     return json({ ...result, claim: { status: "confirmed", amount: String(transfer.args.value) } });
   } catch {
     return json({ error: "JarX couldn’t read your vault. Try again." }, 503);

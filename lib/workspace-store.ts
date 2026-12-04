@@ -54,18 +54,38 @@ export async function confirm(owner: Address, proof: TreasuryProof) {
     WHERE ${scopedJob} AND proof IS NULL`, [owner.toLowerCase(),JSON.stringify(proof),proof.hash]);
 }
 
-export async function recentSwaps(owner: Address): Promise<SwapReceipt[]> {
+export async function recentSwaps(owner: Address, chain: number = baseTestId): Promise<SwapReceipt[]> {
   const { rows } = await database().query(
     `SELECT evidence FROM jarx.swap_receipts WHERE workspace_id=${scope} AND chain_id=$2
-      ORDER BY block_number DESC, log_index DESC LIMIT 15`, [owner.toLowerCase(),baseTestId]);
+      ORDER BY block_number DESC, log_index DESC LIMIT 15`, [owner.toLowerCase(),chain]);
   return rows.map(row => row.evidence as SwapReceipt);
 }
 
-export async function recordSwap(owner: Address, receipt: SwapReceipt) {
+export async function recordSwap(owner: Address, receipt: SwapReceipt, chain: number = baseTestId) {
   await database().query(
     `INSERT INTO jarx.swap_receipts(workspace_id,chain_id,tx_hash,log_index,block_number,block_hash,evidence)
       VALUES (${scope},$2,$3,$4,$5,$6,$7::jsonb)
       ON CONFLICT (workspace_id,chain_id,tx_hash,log_index) DO UPDATE
         SET block_number=excluded.block_number, block_hash=excluded.block_hash, evidence=excluded.evidence`,
-    [owner.toLowerCase(),baseTestId,receipt.hash.toLowerCase(),receipt.index,receipt.block,receipt.blockHash.toLowerCase(),JSON.stringify(receipt)]);
+    [owner.toLowerCase(),chain,receipt.hash.toLowerCase(),receipt.index,receipt.block,receipt.blockHash.toLowerCase(),JSON.stringify(receipt)]);
+}
+
+export async function recordPayout(owner: Address, kind: "release" | "claim", hash: Hex, receipt: {
+  amount: string; block: string; blockHash: Hex;
+}) {
+  await database().query(
+    `INSERT INTO jarx.payout_receipts(workspace_id,kind,tx_hash,block_number,block_hash,amount)
+      VALUES (${scope},$2,$3,$4,$5,$6) ON CONFLICT (workspace_id,kind,tx_hash) DO UPDATE
+      SET block_number=excluded.block_number, block_hash=excluded.block_hash, amount=excluded.amount`,
+    [owner.toLowerCase(),kind,hash.toLowerCase(),receipt.block,receipt.blockHash.toLowerCase(),receipt.amount]);
+}
+
+export async function payoutActivity(owner: Address) {
+  const [history, totals] = await Promise.all([
+    database().query(`SELECT kind,tx_hash AS hash,amount::text FROM jarx.payout_receipts
+      WHERE workspace_id=${scope} ORDER BY block_number DESC,tx_hash DESC LIMIT 15`, [owner.toLowerCase()]),
+    database().query(`SELECT coalesce(sum(amount) FILTER (WHERE kind='claim'),0)::text AS claimed
+      FROM jarx.payout_receipts WHERE workspace_id=${scope}`, [owner.toLowerCase()]),
+  ]);
+  return { receipts:history.rows, claimed:totals.rows[0].claimed as string };
 }

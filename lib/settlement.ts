@@ -3,14 +3,9 @@ import { baseClient, SetupNotice } from "./treasury-chain";
 import { baseTestId, testUsdc, type TreasuryProof } from "./treasury-types";
 import { weth } from "./swap-types";
 import { quoteWeth } from "./swap-chain";
+import { basketCall, basketTerms, releaserAbi } from "./release-types";
 
 const jarAbi = parseAbi(["function releaser() view returns (address)"]);
-const releaserAbi = parseAbi([
-  "function TOKEN_JAR() view returns (address)",
-  "function resource() view returns (address)",
-  "function resourceRecipient() view returns (address)",
-  "function releaseCost() view returns (uint256 total,uint256 fee)",
-]);
 const released = parseAbiItem(
   "event Released(uint256 indexed nonce,address indexed recipient,address indexed resource,address resourceRecipient,uint256 threshold,uint256 fee,address feeRecipient,address[] assets)",
 );
@@ -24,13 +19,16 @@ export async function readSettlement(proof: TreasuryProof) {
     client.readContract({ address:testUsdc, abi:erc20Abi, functionName:"balanceOf", args:[proof.jar], blockNumber:block }),
     client.readContract({ address:proof.jar, abi:jarAbi, functionName:"releaser", blockNumber:block }),
   ]);
-  const [wethQuote, terms] = await Promise.all([
+  const [wethQuote, terms, balance, allowance] = await Promise.all([
     wethBalance === 0n ? Promise.resolve(0n) : quoteWeth(client,wethBalance,block).catch(() => null),
     isAddressEqual(active,proof.releaser) ? Promise.all([
       client.readContract({ address:active, abi:releaserAbi, functionName:"resource", blockNumber:block }),
       client.readContract({ address:active, abi:releaserAbi, functionName:"resourceRecipient", blockNumber:block }),
       client.readContract({ address:active, abi:releaserAbi, functionName:"releaseCost", blockNumber:block }),
+      client.readContract({ address:active, abi:releaserAbi, functionName:"nonce", blockNumber:block }),
     ]) : null,
+    client.readContract({ address:testUsdc, abi:erc20Abi, functionName:"balanceOf", args:[proof.collector], blockNumber:block }),
+    client.readContract({ address:testUsdc, abi:erc20Abi, functionName:"allowance", args:[proof.collector,proof.releaser], blockNumber:block }),
   ]);
   const verified = terms && isAddressEqual(terms[0],testUsdc) && isAddressEqual(terms[1],proof.vault);
   return {
@@ -38,7 +36,42 @@ export async function readSettlement(proof: TreasuryProof) {
     estimate:wethQuote === null ? null : String(usdcBalance + wethQuote),
     payout:verified ? String(terms[2][0] - terms[2][1]) : null,
     total:verified ? String(terms[2][0]) : null,
+    nonce:verified ? String(terms[3]) : null,
+    balance:String(balance), allowance:String(allowance),
   };
+}
+
+export async function prepareRelease(proof: TreasuryProof, action: "approve" | "release", reviewed: unknown) {
+  const current = await readSettlement(proof);
+  const terms = basketTerms(current);
+  if (!Array.isArray(reviewed) || reviewed.length !== terms.length || terms.some((term,i) => term !== reviewed[i])) {
+    throw new SetupNotice("The basket or its price changed. Review the updated terms.");
+  }
+  const call = basketCall(proof,action,current);
+  if (!call || current.total === null) throw new SetupNotice("The basket is empty or the payout terms could not be verified.");
+  const total = BigInt(current.total);
+  if (BigInt(current.balance) < total) throw new SetupNotice("This wallet does not have enough Base Sepolia test USDC.");
+  const client = baseClient();
+  if (action === "approve" && BigInt(current.allowance) >= total) throw new SetupNotice("The approval is already in place. Refresh the basket.");
+  await client.call({to:call.to,data:call.data,account:proof.collector});
+  return call;
+}
+
+export async function verifyApproval(proof: TreasuryProof, hash: Hex) {
+  const client = baseClient();
+  if (await client.getChainId() !== baseTestId) throw new SetupNotice("The Base Sepolia network is unavailable.");
+  const receipt = await client.getTransactionReceipt({hash}).catch(error => {
+    if (error instanceof TransactionReceiptNotFoundError) return null;
+    throw error;
+  });
+  if (!receipt || await client.getBlockNumber({cacheTime:0}) <= receipt.blockNumber) return {status:"pending"};
+  if (receipt.status === "reverted") return {status:"reverted"};
+  const block = await client.getBlock({blockNumber:receipt.blockNumber});
+  if (block.hash !== receipt.blockHash) return {status:"pending"};
+  const matches = parseEventLogs({abi:erc20Abi,eventName:"Approval",logs:receipt.logs,strict:true}).some(log=>
+    isAddressEqual(log.address,testUsdc) && isAddressEqual(log.args.owner,proof.collector) &&
+    isAddressEqual(log.args.spender,proof.releaser) && log.args.value > 0n);
+  return {status:matches ? "confirmed" : "unverified"};
 }
 
 export async function verifyRelease(proof: TreasuryProof, hash: Hex) {
@@ -49,7 +82,8 @@ export async function verifyRelease(proof: TreasuryProof, hash: Hex) {
     throw error;
   });
   if (!receipt || await client.getBlockNumber({cacheTime:0}) <= receipt.blockNumber) return { status:"pending" } as const;
-  if (receipt.status !== "success" || receipt.blockNumber < BigInt(proof.block)) return { status:"unverified" } as const;
+  if (receipt.status !== "success") return { status:"reverted" } as const;
+  if (receipt.blockNumber < BigInt(proof.block)) return { status:"unverified" } as const;
   const block = await client.getBlock({blockNumber:receipt.blockNumber});
   if (block.hash !== receipt.blockHash) return { status:"pending" } as const;
 
@@ -68,6 +102,7 @@ export async function verifyRelease(proof: TreasuryProof, hash: Hex) {
     previous = payout.logIndex;
     if (credit) total += credit.args.value;
   }
-  return total > 0n ? { status:"confirmed", amount:String(total), block:String(receipt.blockNumber) } as const
+  return total > 0n ? { status:"confirmed", amount:String(total), block:String(receipt.blockNumber),
+    blockHash:receipt.blockHash } as const
     : { status:"unverified" } as const;
 }

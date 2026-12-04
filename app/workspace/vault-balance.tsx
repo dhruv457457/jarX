@@ -20,7 +20,9 @@ function savedHash(key: string) {
   }
 }
 
-export function VaultBalance({ proof, settlementVersion }: { proof: TreasuryProof; settlementVersion: number }) {
+export function VaultBalance({ proof, settlementVersion, onClaim }: {
+  proof: TreasuryProof; settlementVersion: number; onClaim: () => void;
+}) {
   const { sendTreasuryTransaction } = useWallet();
   const key = `jarx.claim.${proof.chainId}.${proof.collector}.${proof.vault}`;
   const [hash, setHash] = useState(() => savedHash(key));
@@ -32,6 +34,7 @@ export function VaultBalance({ proof, settlementVersion }: { proof: TreasuryProo
   const [claimError, setClaimError] = useState("");
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
+  const confirmedHash = useRef<Hex | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -49,6 +52,10 @@ export function VaultBalance({ proof, settlementVersion }: { proof: TreasuryProo
         setRead(payload);
         setReadError("");
         if (payload.claim?.status === "pending") retry = setTimeout(load, 8000);
+        if (hash && payload.claim?.status === "confirmed" && confirmedHash.current !== hash) {
+          confirmedHash.current = hash;
+          onClaim();
+        }
       } catch {
         if (!controller.signal.aborted) setReadError("Couldn’t refresh the vault balance.");
       }
@@ -58,7 +65,7 @@ export function VaultBalance({ proof, settlementVersion }: { proof: TreasuryProo
       controller.abort();
       clearTimeout(retry);
     };
-  }, [hash, proof.collector, refresh, settlementVersion]);
+  }, [hash, proof.collector, refresh, settlementVersion, onClaim]);
 
   const balance = read && !readError ? BigInt(read.balance) : null;
   const pending = Boolean(hash && (!read?.claim || read.claim.status === "pending"));

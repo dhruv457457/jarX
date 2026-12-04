@@ -527,18 +527,11 @@ html:has(.wallet-dialog[open]) {
 .sources-list h2 { margin-block-end: .75rem; }
 .source-read { color: var(--treasury-action); }
 
-.swap-workbench {
-  display: grid;
-  grid-template-columns: minmax(0, 28rem) minmax(0, 1fr);
-  align-items: start;
-  gap: 1.5rem;
-  margin-block-start: 2rem;
-}
 .swap-form > p, .swap-form > label, .swap-form > .vault-actions, .swap-activity > p {
   margin-block-start: .8rem;
 }
 .swap-form > label { display: block; font-weight: 600; }
-.swap-form > input, .swap-recovery input {
+.swap-form > input, .swap-form select, .swap-recovery input {
   width: 100%;
   min-height: 44px;
   margin-block-start: .4rem;
@@ -580,7 +573,6 @@ html:has(.wallet-dialog[open]) {
 .jar-summary .vault-block, .jar-settlement [role="status"] { margin-block-start: .45rem; }
 
 @media (max-width: 900px) {
-  .swap-workbench { grid-template-columns: minmax(0, 1fr); }
   .treasury-layout { grid-template-columns: minmax(0, 1fr); }
   .treasury-review { order: -1; }
   .treasury-entry-options { order: -1; }
@@ -591,4 +583,26 @@ html:has(.wallet-dialog[open]) {
 @media (max-width: 360px) {
   .treasury-header-inner { gap: .6rem; }
   .treasury-home { padding-inline-start: .6rem; }
+}
+.source-workbench { margin-block: 2rem; }
+.source-cards { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1rem; margin-top: 1rem; }
+.source-card { min-width: 0; }
+.source-card-heading { display:flex; gap:.75rem; align-items:center; margin-bottom:1rem; }
+.source-card-heading p, .source-card-heading h3 { margin:0; }
+.source-card-heading h3 small { font-size: .7em; opacity: .75; }
+.source-network-mark { display:grid; place-items:center; width:2.25rem; height:2.25rem; border:1px solid currentColor; border-radius:50%; }
+.source-network-mark[data-chain="84532"] { color:#91a9ff; }
+.source-network-mark[data-chain="11155111"] { color:#c9c3e6; }
+.source-network-mark[data-chain="97"] { color:#f1ce62; }
+.source-card .source-pair { font-size:1.3rem; font-weight:700; }
+.source-card .swap-activity { margin-top:1.5rem; }
+.source-card .swap-activity h4 { margin:0 0 .5rem; }
+.source-card .swap-recovery .vault-actions { flex-wrap:wrap; }
+.source-card .swap-recovery input { min-width:0; }
+.payout-activity { margin-top:1.25rem; }
+@media (max-width: 1000px) {
+  .source-cards { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 680px) {
+  .source-cards { grid-template-columns: minmax(0,1fr); }
 }

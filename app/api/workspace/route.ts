@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
     if (body?.action === "attach") {
       const { address, chain, kind } = body;
       if (typeof address !== "string" || !isAddress(address) || address === zeroAddress ||
-          ![1,8453,84532].includes(chain) || !["jar","treasury"].includes(kind)) return json({ error: "Choose a network and enter a valid address." }, 400);
+          ![1,8453,84532,11155111,97].includes(chain) || !["jar","treasury"].includes(kind)) return json({ error: "Choose a network and enter a valid address." }, 400);
       const data = await inspect(String(chain), address, kind);
       if (data.error) return json({ error: data.error }, 422);
       await attach(owner, chain, getAddress(address), kind);
@@ -42,6 +42,19 @@ export async function POST(request: NextRequest) {
     if (body?.action === "start") {
       await startJob(owner);
       return json(await state(owner));
+    }
+    if (body?.action === "find") {
+      const workspace = await state(owner);
+      if (workspace.job?.proof) return json({...workspace,notice:"Your Base Sepolia fee jar is already in this workspace."});
+      const config = await registry();
+      if (!config) throw new SetupNotice("JarX’s Base Sepolia factory is unavailable. You can still watch a known address.");
+      const client = baseClient();
+      await validateRegistry(client,config);
+      const proof = await recoverProof(client,config,owner);
+      if (!proof) return json({...workspace,notice:"No treasury found for this wallet in the JarX Base Sepolia factory. You can create one or watch a known address."});
+      await startJob(owner);
+      await confirm(owner,proof);
+      return json({...await state(owner),notice:"Your Base Sepolia treasury was recovered from its creation receipt."});
     }
     if (!["prepare","reconcile","submitted","cancel"].includes(body?.action)) return json({ error: "Unknown setup action." }, 400);
     const workspace = await state(owner);

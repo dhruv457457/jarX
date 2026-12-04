@@ -2,12 +2,14 @@
 
 Build for the operator of a swap app who wants several fee tokens to arrive as one treasury payout. Work in this folder. The old QoreChain app is historical. The proposed screens below replace the three-entry onboarding described in the earlier prototype notes. Keep the landing artwork and the public historical receipt.
 
-## Build status on 4 December
+## Build status on 5 December
 
 - **Phase 1** keeps the connected wallet after a failed signature. After JarX switched to sending the original sign-in message as plain text, Dhruv confirmed that the live 1Shot sign-in opened his treasury workspace. Chrome automation also exercised rejection and retry. [Wallet integration notes](./1SHOT_FEEDBACK.md)
 - **Phase 2** stores watched addresses and setup jobs in PostgreSQL. The versioned migration passed twice on a disposable instance and has been applied to the configured JarX schema. Two real signed fixture identities exercised workspace isolation.
 - **Phase 3** creates a collector vault, upstream TokenJar and ExchangeReleaser in one collector transaction. Local EVM tests exercised two owners, duplicate submissions, receipt recovery and a release paying 25 test USDC. Chrome exercised the workspace through wallet submission and receipt reload using a test signer. The shared contracts on Base Sepolia now have verified deployment receipts and bytecode hashes. [Deployment manifest](./deployments/base-sepolia.json)
 - **Phase 4** has a wallet-approved test ETH to test USDC swap with a 0.2% WETH fee routed to the collector jar. The app confirms the swap and both token transfers before recording the fee. A public Base Sepolia swap confirmed this path. The treasury now shows its supported jar balances, estimated value and buyer cost, and can verify a release receipt and refresh claimable USDC. The continuous indexer and buyer automation are remaining work. [Public swap receipt](https://sepolia.basescan.org/tx/0x86c71d0404773f95f93090397ddf25f439a20dee45a255b80d87ceb4657192cf) · [Swap walkthrough](./README.md#send-a-swap-fee-to-your-jar)
+- **Manual Base payout** now includes an exact USDC approval, a simulated purchase, verified payout history and a partial or full owner claim. On public Base Sepolia, the project test wallet’s basket release paid 25 test USDC. A 10 test USDC claim left 15 in the vault. [Release](https://sepolia.basescan.org/tx/0x460a7f44127fd4338cf11e37b230f3546661ae9881c8eafa2486c1031d755972) · [Claim](https://sepolia.basescan.org/tx/0xfbcc54afb56ec4594fbce77fb5c6a9d3f0f66e37d324704c322faf2235c90cf5)
+- **Source cards and setup** now cover the three testnet swaps and restore a missing Base Sepolia treasury record from a verified creation receipt. The three router paths passed live-chain fork tests. Ethereum Sepolia and BNB Testnet can route fees to a saved, owner-verified jar or the connected wallet on that chain. Per-chain jar provisioning and cross-chain settlement remain future work, along with both agents and the final dashboard polish.
 
 ## Starting point
 

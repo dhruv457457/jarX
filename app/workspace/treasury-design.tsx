@@ -101,6 +101,7 @@ export function CreatedTreasury({ proof, children }: { proof: TreasuryProof; chi
         <p>Use this address as your app’s fee recipient on Base Sepolia. New fees will arrive after your app sends them.</p>
         <code className="treasury-address">{proof.jar}</code>
         <CopyAddress key={proof.jar} label="Copy fee jar address" address={proof.jar} />
+        <a className="treasury-link" href="#source-workbench-title">Try a fee-paying swap ↓</a>
       </section>
       <section className="treasury-review" aria-labelledby="detail-title">
         <h2 id="detail-title">Treasury details</h2>
@@ -121,7 +122,7 @@ export function CreatedTreasury({ proof, children }: { proof: TreasuryProof; chi
   </>;
 }
 
-export function TreasuryChoices({ saved }: { saved: boolean }) {
+export function TreasuryChoices({ saved, busy, onFind }: { saved: boolean; busy: boolean; onFind: () => void }) {
   return <>
     <div className="treasury-title"><h1>Choose your treasury</h1>
       <p>Collect your app’s swap fees or track an address you already use.</p>
@@ -135,9 +136,14 @@ export function TreasuryChoices({ saved }: { saved: boolean }) {
           <Link className="workspace-primary" href="/workspace?setup=create">{saved ? "Review saved setup" : "Create a treasury"}</Link>
         </section>
         <section className="treasury-watch">
+          <h2>Find my fee jar</h2>
+          <p>Restore a Base Sepolia treasury created by this wallet from the JarX factory.</p>
+          <button type="button" className="workspace-secondary" disabled={busy} onClick={onFind}>Find my jars</button>
+        </section>
+        <section className="treasury-watch">
           <h2>Watch an existing address</h2>
           <p>Look up a treasury’s balance or the owner and releaser of a Uniswap fee jar.</p>
-          <Link className="workspace-secondary" href="/workspace?setup=connect">Connect your treasury</Link>
+          <Link className="workspace-secondary" href="/workspace?setup=connect">Watch an address</Link>
         </section>
       </div>
     </div>

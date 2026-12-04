@@ -18,7 +18,7 @@ type WalletState = {
   connect: (trigger: HTMLButtonElement) => void;
   disconnect: () => void;
   showWallet: () => void;
-  sendTreasuryTransaction: (owner: Address, to: Address, data: Hex, value?: bigint) => Promise<Hex>;
+  sendTreasuryTransaction: (owner: Address, to: Address, data: Hex, value?: bigint, chain?: 84532 | 11155111 | 97) => Promise<Hex>;
 };
 const Wallet = createContext<WalletState | null>(null);
 
@@ -33,12 +33,24 @@ function firstAddress(accounts: unknown): Address | null {
   return typeof first === "string" && isAddress(first) ? getAddress(first) : null;
 }
 
-async function selectBaseSepolia(wallet: OWSProxyCore) {
-  if (BigInt(await wallet.ethereum.request({ method: "eth_chainId" })) === 84532n) return;
+async function selectNetwork(wallet: OWSProxyCore, chain = 84532) {
+  if (BigInt(await wallet.ethereum.request({ method: "eth_chainId" })) === BigInt(chain)) return;
   const { EVMChainId } = await import("@1shotapi/ows-types");
-  await wallet.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: EVMChainId("0x14a34") }] });
-  if (BigInt(await wallet.ethereum.request({ method: "eth_chainId" })) !== 84532n) {
-    throw new Error("1Shot did not select Base Sepolia.");
+  const chainId = EVMChainId(toHex(chain));
+  try {
+    await wallet.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
+  } catch (error) {
+    if (chain !== 97 || !error || typeof error !== "object" || !("code" in error) || error.code !== 4902) throw error;
+    await wallet.ethereum.request({method:"wallet_addEthereumChain",params:[{
+      chainId,chainName:"BNB Smart Chain Testnet",nativeCurrency:{name:"Test BNB",symbol:"BNB",decimals:18},
+      rpcUrls:["https://bsc-testnet-rpc.publicnode.com"],blockExplorerUrls:["https://testnet.bscscan.com"],
+    }]});
+    if (BigInt(await wallet.ethereum.request({ method: "eth_chainId" })) !== BigInt(chain)) {
+      await wallet.ethereum.request({ method:"wallet_switchEthereumChain",params:[{chainId}]});
+    }
+  }
+  if (BigInt(await wallet.ethereum.request({ method: "eth_chainId" })) !== BigInt(chain)) {
+    throw new Error("1Shot did not select the requested test network.");
   }
 }
 
@@ -291,7 +303,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
           setStatus("signing");
           try {
             stage = "wallet network";
-            await selectBaseSepolia(signer);
+            await selectNetwork(signer);
             if (!current()) return;
             stage = "JarX challenge";
             const challenge = await post("challenge", { address: account });
@@ -373,7 +385,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     status, address, message, errorInDialog: Boolean(diagnostic),
     connect: startConnection,
     disconnect: () => reset(),
-    async sendTreasuryTransaction(expectedOwner, to, data, value = 0n) {
+    async sendTreasuryTransaction(expectedOwner, to, data, value = 0n, chain = 84532) {
       const wallet = proxy.current;
       const owner = activeAccount.current;
       if (!wallet || owner !== expectedOwner || status !== "ready") {
@@ -385,13 +397,16 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       dialog.current?.showModal();
       try {
         const { EVMAccountAddressSchema, HexString } = await import("@1shotapi/ows-types");
-        await selectBaseSepolia(wallet);
+        await selectNetwork(wallet,chain);
         let accounts = await wallet.ethereum.request({ method: "eth_accounts" });
         if (!accounts.length && id === generation.current) {
           accounts = await wallet.ethereum.request({ method: "eth_requestAccounts" });
         }
         if (generation.current !== id || firstAddress(accounts) !== owner) {
-          throw new Error("Select your connected account on Base Sepolia before signing.");
+          throw new Error("Select your connected account on the requested network before signing.");
+        }
+        if (BigInt(await wallet.ethereum.request({method:"eth_chainId"})) !== BigInt(chain)) {
+          throw new Error("The wallet network changed. Review the transaction again.");
         }
         const hash = await wallet.ethereum.request({ method: "eth_sendTransaction", params: [{
           from: accounts[0], to: EVMAccountAddressSchema.parse(to), data: HexString(data),

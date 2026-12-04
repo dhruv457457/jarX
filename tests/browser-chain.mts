@@ -41,18 +41,10 @@ export async function browserChain(port:number, directory:string, collector:Retu
       await test.setStorageAt({ address:testUsdc, index:slot, value:toHex(amount, { size:32 }) });
     }
     await seedTestUsdc(collector.address,1_000_000n);
-    return {url, registry, close:()=>child.kill(), async buyJar(jar:Address, releaser:Address){
-      const amount = 25_000_000n;
-      await seedTestUsdc(sponsor.address,amount);
+    return {url, registry, close:()=>child.kill(), async seedBasket(jar:Address) {
+      await seedTestUsdc(collector.address,25_000_000n);
       const amountSlot = keccak256(encodeAbiParameters([{ type:"address" }, { type:"uint256" }], [jar, 0n]));
       await test.setStorageAt({address:weth,index:amountSlot,value:toHex(200_000_000_000n,{size:32})});
-      const approval = await payer.writeContract({address:testUsdc,abi:erc20Abi,functionName:"approve",args:[releaser,amount]});
-      assert.equal((await client.waitForTransactionReceipt({hash:approval})).status,"success");
-      const releaseAbi=parseAbi(["function release(uint256,address[],address,uint256)"]);
-      const hash=await payer.writeContract({address:releaser,abi:releaseAbi,functionName:"release",args:[0n,[weth],sponsor.address,0n]});
-      assert.equal((await client.waitForTransactionReceipt({hash})).status,"success");
-      await test.mine({blocks:2});
-      return hash;
     }, async submit(tx:{from:Address;to:Address;data:Hex}){
       assert.ok(isAddressEqual(tx.from,collector.address));
       let hash:Hex;
@@ -69,6 +61,9 @@ export async function browserChain(port:number, directory:string, collector:Retu
           address:testUsdc, abi:erc20Abi, functionName:"balanceOf", args:[sponsor.address],
         }),1_000_000n);
         await test.setBalance({address:collector.address,value:parseEther("1")});
+      } else if (tx.data.startsWith(toFunctionSelector("approve(address,uint256)")) ||
+                 tx.data.startsWith(toFunctionSelector("release(uint256,address[],address,uint256)"))) {
+        hash=await wallet.sendTransaction({to:tx.to,data:tx.data});
       } else {
         const { functionName,args } = decodeFunctionData({abi:vaultAbi,data:tx.data});
         assert.equal(functionName,"withdraw");
