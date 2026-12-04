@@ -166,7 +166,8 @@ try {
   const cards = page.locator(".source-card");
   await expect(cards).toHaveCount(3);
   await expect(cards.nth(1)).toContainText("Ethereum Sepolia");
-  await expect(cards.nth(2)).toContainText("PancakeSwap");
+  await expect(cards.nth(2)).toContainText("Arc Testnet");
+  await expect(cards.nth(2)).toContainText("EURC");
   await expect(cards.first().getByText("Your first confirmed swap fee will appear here.")).toBeVisible();
   await cards.first().getByLabel("Pay in test ETH").fill("0");
   await cards.first().getByRole("button",{name:"Get swap quote"}).click();
@@ -175,6 +176,8 @@ try {
   assert.match(feeJar, /^0x[0-9a-f]{40}$/i);
   await expect(page.getByRole("heading",{name:"In your fee jar"})).toBeVisible();
   await expect(page.getByRole("heading",{name:"Payout activity"})).toBeVisible();
+  await expect(page.getByText("No payout receipts recorded yet.")).toBeVisible();
+  await expect(page.getByText("Estimated jar value if swapped")).toBeVisible();
   await page.getByRole("button",{name:"Copy fee jar address"}).click();
   await expect(page.getByRole("status").getByText("Address copied.")).toBeVisible();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), feeJar);
@@ -197,6 +200,7 @@ try {
   await expect(page.getByText("25 test USDC reached your vault. You can now claim it below.")).toBeVisible({timeout:15000});
   await expect(page.getByText("Buyer payment · 25 test USDC")).toBeVisible();
   await expect(page.locator(".vault-amount")).toHaveText("25 test USDC");
+  await expect(page.getByText("Available to claim from your payout vault").locator("xpath=following-sibling::dd")).toHaveText("25 test USDC");
   await page.getByRole("button", { name:"Claim USDC" }).click();
   await page.getByLabel("Amount in test USDC").fill("10");
   await page.getByRole("button", { name:"Review in 1Shot" }).click();

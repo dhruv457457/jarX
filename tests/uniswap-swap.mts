@@ -4,13 +4,13 @@ import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { createPublicClient, createTestClient, createWalletClient, erc20Abi, http, parseEther } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { baseSepolia, bscTestnet, sepolia } from "viem/chains";
+import { baseSepolia, sepolia } from "viem/chains";
 import { buildSwap, swapFee, swapVenues } from "../lib/swap-types";
 import { quoteTreasurySwap, verifyTreasurySwap } from "../lib/swap-chain";
 
 
-const chain = process.argv[2] === "bnb" ? bscTestnet : process.argv[2] === "ethereum" ? sepolia : baseSepolia;
-const venue = swapVenues.find(candidate=>candidate.chain === chain.id)!;
+const venue = process.argv[2] === "ethereum" ? swapVenues[1] : swapVenues[0];
+const chain = venue.chain === sepolia.id ? sepolia : baseSepolia;
 const wrapped = venue.wrapped;
 const listener = createServer();
 await new Promise<void>(resolve => listener.listen(0,"127.0.0.1",resolve));
@@ -20,12 +20,11 @@ const fork = spawn("anvil",[
   "--host","127.0.0.1","--port",String(port),"--chain-id",String(chain.id),
   "--fork-url", process.env.JARX_TEST_FORK_URL ?? {
     84532:"https://sepolia.base.org",11155111:"https://ethereum-sepolia-rpc.publicnode.com",
-    97:"https://bsc-testnet-rpc.publicnode.com",
   }[chain.id],
   ...(chain.id === 84532 ? ["--fork-block-number","67431020"] : []), "--silent",
 ], { stdio:"ignore", windowsHide:true });
 const endpoint = "http://127.0.0.1:"+port;
-process.env[{84532:"BASE_SEPOLIA_RPC_URL",11155111:"ETH_SEPOLIA_RPC_URL",97:"BSC_TESTNET_RPC_URL"}[chain.id]] = endpoint;
+process.env[{84532:"BASE_SEPOLIA_RPC_URL",11155111:"ETH_SEPOLIA_RPC_URL"}[chain.id]] = endpoint;
 const transport = http(endpoint,{retryCount:0,timeout:30000});
 const client = createPublicClient({chain,transport,cacheTime:0,pollingInterval:100});
 const test = createTestClient({chain,mode:"anvil",transport});

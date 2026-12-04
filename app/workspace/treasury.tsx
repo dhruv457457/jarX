@@ -16,7 +16,7 @@ type Result = WorkspaceData & {
   request?: { lease: string; to: Address; data: Hex };
 };
 const networks: Record<number,string> = { 84532: "Base Sepolia", 11155111: "Ethereum Sepolia",
-  97: "BNB Smart Chain Testnet", 8453: "Base", 1: "Ethereum" };
+  5042002: "Arc Testnet", 97: "BNB Smart Chain Testnet", 8453: "Base", 1: "Ethereum" };
 function publicLink(source: Source) {
   return "/inspect?" + new URLSearchParams({ from:"workspace", chain:String(source.chain), jar:source.address, kind:source.kind });
 }
@@ -161,7 +161,7 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
       <section className="workspace-panel"><form onSubmit={save}>
         <label>Address type<select name="kind" value={addressKind} onChange={event=>setAddressKind(event.target.value)}>
           <option value="treasury">Treasury wallet</option><option value="jar">Fee jar</option></select></label>
-        <label>Network<select name="chain">{(addressKind === "jar" ? [84532,11155111,97,8453,1] : [84532,11155111,8453,1])
+        <label>Network<select name="chain">{[84532,11155111,5042002,8453,1]
           .map(id=><option key={id} value={id}>{networks[id]}</option>)}</select></label>
         <label>Public address<input name="address" required pattern="0x[0-9a-fA-F]{40}" placeholder="0x…" autoComplete="off" spellCheck={false} /></label>
         <button className="workspace-primary" disabled={busy}>Check and save address</button></form>{status}</section>{sources}

@@ -10,6 +10,7 @@ type Snapshot = {
   block: string;
   weth: string;
   usdc: string;
+  vaultBalance: string;
   estimate: string | null;
   payout: string | null;
   total: string | null;
@@ -203,7 +204,7 @@ export function JarSettlement({ proof, refresh, onRelease }: {
   return <section id="jar-settlement" className="treasury-panel jar-settlement" aria-labelledby="jar-settlement-title">
     <div className="vault-head">
       <div><h2 id="jar-settlement-title">In your fee jar</h2>
-        <p>App fees accumulate here. A buyer pays your vault in test USDC to release the basket.</p>
+        <p>Swap fees arrive here. You can withdraw test USDC once a buyer pays it into your payout vault.</p>
       </div>
       <button type="button" className="workspace-secondary" disabled={loading}
         onClick={()=>setReload(count=>count+1)}>{loading ? "Checking jar…" : "Refresh jar"}</button>
@@ -211,18 +212,19 @@ export function JarSettlement({ proof, refresh, onRelease }: {
     {error && <p role="alert" className="setup-error">{error}</p>}
     {data && !loading && <div className="jar-summary">
       <dl className="treasury-facts">
-        <div><dt>Test WETH held</dt><dd>{formatEther(BigInt(data.weth))} test WETH</dd></div>
-        <div><dt>Test USDC held</dt><dd>{usdc(data.usdc)}</dd></div>
-        <div><dt>Estimated value of these assets</dt><dd>{data.estimate === null ? "Quote unavailable" : usdc(data.estimate)}</dd></div>
+        <div><dt>WETH collected in your jar</dt><dd>{formatEther(BigInt(data.weth))} test WETH</dd></div>
+        <div><dt>USDC held in your jar</dt><dd>{usdc(data.usdc)}</dd></div>
+        <div><dt>Estimated jar value if swapped</dt><dd>{data.estimate === null ? "Quote unavailable" : `≈ ${usdc(data.estimate)}`}</dd></div>
       </dl>
       <div>
         <dl className="treasury-facts">
-          <div><dt>Buyer pays before gas</dt><dd>{data.total === null ? "Terms need review" : usdc(data.total)}</dd></div>
+          <div><dt>Available to claim from your payout vault</dt><dd><a className="treasury-link" href="#vault-balance-title">{usdc(data.vaultBalance)}</a></dd></div>
+          <div><dt>Basket price for the buyer</dt><dd>{data.total === null ? "Terms need review" : usdc(data.total)}</dd></div>
           <div><dt>Vault receives per release</dt><dd>{data.payout === null ? "Terms need review" : usdc(data.payout)}</dd></div>
         </dl>
-        <p>{belowPrice ? "The estimated value of these assets is below the buyer’s price before gas." :
+        <p>{belowPrice ? "The basket currently costs more than the estimated value of the fees inside it." :
           data.total === null ? "Check the current releaser or payout configuration before relying on these terms." :
-            "Your claim balance updates after the vault receives a payment."}</p>
+            "Your vault balance updates when a buyer payment confirms."}</p>
         <p className="vault-block">Base Sepolia block {data.block}</p>
       </div>
     </div>}
@@ -244,7 +246,8 @@ export function JarSettlement({ proof, refresh, onRelease }: {
     </p>}
     {data && <div className="swap-activity payout-activity">
       <h3>Payout activity</h3>
-      <p>Claimed in verified receipts · {usdc(data.claimed)}</p>
+      <p>{data.receipts.length === 0 ? "No payout receipts recorded yet." :
+        data.claimed === "0" ? "No withdrawals recorded yet." : `Withdrawn · ${usdc(data.claimed)}`}</p>
       {data.receipts.length > 0 && <ul>{data.receipts.map(receipt=><li key={receipt.kind+receipt.hash}>
         <span>{receipt.kind === "release" ? "Buyer payment" : "Owner claim"} · {usdc(receipt.amount)}</span>
         <a className="treasury-link" href={explorer+receipt.hash} target="_blank" rel="noreferrer">View receipt ↗</a>

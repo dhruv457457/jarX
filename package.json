@@ -14,7 +14,8 @@
     "test:storage": "tsx tests/workspace-storage.mts",
     "test:setup": "tsx tests/treasury-setup.mts",
     "test:wallet": "tsx tests/wallet-flow.mts",
-    "test:swap": "tsx tests/uniswap-swap.mts"
+    "test:swap": "tsx tests/uniswap-swap.mts",
+    "test:arc-swap": "tsx tests/arc-swap.mts"
   },
   "dependencies": {
     "@1shotapi/ows-provider": "0.10.0",

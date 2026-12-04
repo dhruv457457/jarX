@@ -4,7 +4,7 @@ import { requestOrigin, sessionOwner } from "../../../../lib/session-request";
 import { recordSwap, recentSwaps, workspaceState } from "../../../../lib/workspace-store";
 import { SetupNotice } from "../../../../lib/treasury-chain";
 import { quoteTreasurySwap, verifyTreasurySwap } from "../../../../lib/swap-chain";
-import { swapMax, swapMin, swapVenue } from "../../../../lib/swap-types";
+import { swapAmountFits, swapAmountMessage, swapVenue } from "../../../../lib/swap-types";
 import { inspect } from "../../../../lib/inspect";
 import { baseTestId, type Source } from "../../../../lib/treasury-types";
 
@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
     const destination = venue.chain === baseTestId ? job.proof.jar as Address : owner;
     if (body?.action === "quote" && typeof body.amount === "string" && /^[0-9]{1,17}$/.test(body.amount)) {
       const amount = BigInt(body.amount);
-      if (amount < swapMin || amount > swapMax) return json({ error:`Enter 0.0001 to 0.01 test ${venue.native}.` },400);
+      if (!swapAmountFits(amount,venue)) return json({ error:swapAmountMessage(venue) },400);
       let jar = destination;
       if (venue.chain !== baseTestId && body.recipient !== undefined) {
         const selected = typeof body.recipient === "string" && isAddress(body.recipient,{strict:false})

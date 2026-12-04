@@ -593,7 +593,7 @@ html:has(.wallet-dialog[open]) {
 .source-network-mark { display:grid; place-items:center; width:2.25rem; height:2.25rem; border:1px solid currentColor; border-radius:50%; }
 .source-network-mark[data-chain="84532"] { color:#91a9ff; }
 .source-network-mark[data-chain="11155111"] { color:#c9c3e6; }
-.source-network-mark[data-chain="97"] { color:#f1ce62; }
+.source-network-mark[data-chain="5042002"] { color:#c9f4db; }
 .source-card .source-pair { font-size:1.3rem; font-weight:700; }
 .source-card .swap-activity { margin-top:1.5rem; }
 .source-card .swap-activity h4 { margin:0 0 .5rem; }

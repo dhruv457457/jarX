@@ -139,7 +139,8 @@ export function VaultBalance({ proof, settlementVersion, onClaim }: {
         <button type="button" className="workspace-secondary" disabled={busy} onClick={refreshBalance}>Refresh balance</button>
       </div>
     </div>
-    {balance === 0n && <p>Swap fees stay in your jar until a buyer pays your vault. <a className="treasury-link" href="#jar-settlement">View jar and release price</a></p>}
+    {balance === 0n && <p>Your payout vault is empty. You can claim any amount it receives, up to the available balance. <a className="treasury-link" href="#jar-settlement">See fees in your jar</a></p>}
+    <p className="vault-block">Test USDC is used on Base Sepolia for testing and has no cash value.</p>
     {reviewing && <form className="claim-form" onSubmit={claim}>
       <label htmlFor="claim-amount">Amount in test USDC</label>
       <div className="claim-input">

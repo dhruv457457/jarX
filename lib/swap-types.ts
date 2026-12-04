@@ -1,4 +1,5 @@
 import { encodeAbiParameters, encodeFunctionData, encodePacked, getAddress, parseAbi, parseAbiItem, type Address, type Hex } from "viem";
+import { arcSwapInputs, arcTestId, arcUsdcScale, arcVenue } from "./arc-swap";
 
 export type SwapReceipt = {
   hash: Hex;
@@ -21,21 +22,25 @@ export const appFeeBps = 20n;
 export const swapMin = 100_000_000_000_000n;
 export const swapMax = 10_000_000_000_000_000n;
 export const swapFee = (gross: bigint) => gross * appFeeBps / 10_000n;
+export const venueFee = (gross: bigint, chain: SwapVenue["chain"]) => chain === arcTestId
+  ? swapFee(gross) / arcUsdcScale * arcUsdcScale : swapFee(gross);
+export const swapAmountFits = (amount: bigint, venue: SwapVenue) => {
+  if (venue.chain === arcTestId) return amount >= 1_000_000_000_000_000n && amount <= swapMax && amount % arcUsdcScale === 0n;
+  return amount >= swapMin && amount <= swapMax;
+};
+export const swapAmountMessage = (venue: SwapVenue) => venue.chain === arcTestId
+  ? "Enter 0.001 to 0.01 test USDC with up to six decimal places." : "Enter 0.0001 to 0.01 test ETH.";
 
 export const swapVenues = [
-  { chain:84532, network:"Base Sepolia", dex:"Uniswap", native:"ETH", wrappedSymbol:"WETH", outputSymbol:"USDC",
+  { chain:84532, network:"Base Sepolia", dex:"Uniswap", version:3, native:"ETH", wrappedSymbol:"WETH", outputSymbol:"USDC",
     decimals:6, router:swapRouter, pool:swapPool, quoter:swapQuoter, wrapped:weth, poolFee,
     outputToken:getAddress("0x036CbD53842c5426634e7929541eC2318f3dCF7e"), explorer:"https://sepolia.basescan.org" },
-  { chain:11155111, network:"Ethereum Sepolia", dex:"Uniswap", native:"ETH", wrappedSymbol:"WETH", outputSymbol:"USDC",
+  { chain:11155111, network:"Ethereum Sepolia", dex:"Uniswap", version:3, native:"ETH", wrappedSymbol:"WETH", outputSymbol:"USDC",
     decimals:6, router:getAddress("0x3a9d48ab9751398bbfa63ad67599bb04e4bdf98b"),
     pool:getAddress("0x3289680dd4d6c10bb19b899729cda5eef58aefF1".toLowerCase()),
     quoter:getAddress("0xed1f6473345f45b75f8179591dd5ba1888cf2fb3"), wrapped:getAddress("0xfff9976782d46cc05630d1f6ebab18b2324d6b14"),
     poolFee:500, outputToken:getAddress("0x1c7d4b196cb0c7b01d743fbc6116a902379c7238"), explorer:"https://sepolia.etherscan.io" },
-  { chain:97, network:"BNB Smart Chain Testnet", dex:"PancakeSwap", native:"BNB", wrappedSymbol:"WBNB", outputSymbol:"CAKE",
-    decimals:18, router:getAddress("0x87fd5305e6a40f378da124864b2d479c2028bd86"),
-    pool:getAddress("0x1b7cee2568cf9feE1ce46efeF0dd55dcc0440439".toLowerCase()),
-    quoter:getAddress("0xbc203d7f83677c7ed3f7acec959963e7f4ecc5c2"), wrapped:getAddress("0xae13d989dac2f0debff460ac112a837c89baa7cd"),
-    poolFee:500, outputToken:getAddress("0x8d008b313c1d6c7fe2982f62d32da7507cf43551"), explorer:"https://testnet.bscscan.com" },
+  arcVenue,
 ] as const;
 export type SwapVenue = typeof swapVenues[number];
 
@@ -48,10 +53,14 @@ export const poolSwapEvent = parseAbiItem(
 );
 
 export function buildSwap(owner: Address, jar: Address, outputToken: Address, amount: bigint, minimum: bigint, deadline: bigint,
-  venue: Pick<SwapVenue,"wrapped" | "poolFee"> = swapVenues[0]) {
-  const fee = swapFee(amount);
+  venue: SwapVenue = swapVenues[0]) {
+  const fee = venueFee(amount,venue.chain);
+  const abi = parseAbi(["function execute(bytes commands,bytes[] inputs,uint256 deadline) payable"]);
+  if (venue.version === 4) return encodeFunctionData({
+    abi,functionName:"execute",args:["0x0510",arcSwapInputs(jar,amount-fee,fee,minimum),deadline],
+  });
   return encodeFunctionData({
-    abi: parseAbi(["function execute(bytes commands,bytes[] inputs,uint256 deadline) payable"]),
+    abi,
     functionName: "execute",
     args: [
       // WRAP_ETH, TRANSFER, V3_SWAP_EXACT_IN. An error reverts the complete bundle.

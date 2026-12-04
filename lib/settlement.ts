@@ -14,9 +14,10 @@ export async function readSettlement(proof: TreasuryProof) {
   const client = baseClient();
   const [chain, block] = await Promise.all([client.getChainId(),client.getBlockNumber()]);
   if (chain !== baseTestId) throw new SetupNotice("The Base Sepolia network is unavailable.");
-  const [wethBalance, usdcBalance, active] = await Promise.all([
+  const [wethBalance, usdcBalance, vaultBalance, active] = await Promise.all([
     client.readContract({ address:weth, abi:erc20Abi, functionName:"balanceOf", args:[proof.jar], blockNumber:block }),
     client.readContract({ address:testUsdc, abi:erc20Abi, functionName:"balanceOf", args:[proof.jar], blockNumber:block }),
+    client.readContract({ address:testUsdc, abi:erc20Abi, functionName:"balanceOf", args:[proof.vault], blockNumber:block }),
     client.readContract({ address:proof.jar, abi:jarAbi, functionName:"releaser", blockNumber:block }),
   ]);
   const [wethQuote, terms, balance, allowance] = await Promise.all([
@@ -32,7 +33,7 @@ export async function readSettlement(proof: TreasuryProof) {
   ]);
   const verified = terms && isAddressEqual(terms[0],testUsdc) && isAddressEqual(terms[1],proof.vault);
   return {
-    block:String(block), weth:String(wethBalance), usdc:String(usdcBalance),
+    block:String(block), weth:String(wethBalance), usdc:String(usdcBalance), vaultBalance:String(vaultBalance),
     estimate:wethQuote === null ? null : String(usdcBalance + wethQuote),
     payout:verified ? String(terms[2][0] - terms[2][1]) : null,
     total:verified ? String(terms[2][0]) : null,

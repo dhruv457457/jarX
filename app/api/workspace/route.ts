@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
     if (body?.action === "attach") {
       const { address, chain, kind } = body;
       if (typeof address !== "string" || !isAddress(address) || address === zeroAddress ||
-          ![1,8453,84532,11155111,97].includes(chain) || !["jar","treasury"].includes(kind)) return json({ error: "Choose a network and enter a valid address." }, 400);
+          ![1,8453,84532,11155111,5042002].includes(chain) || !["jar","treasury"].includes(kind)) return json({ error: "Choose a network and enter a valid address." }, 400);
       const data = await inspect(String(chain), address, kind);
       if (data.error) return json({ error: data.error }, 422);
       await attach(owner, chain, getAddress(address), kind);

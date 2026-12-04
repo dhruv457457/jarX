@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { formatEther, formatUnits, isAddressEqual, isHash, parseEther, type Address, type Hex } from "viem";
-import { buildSwap, swapFee, swapMax, swapMin, type SwapVenue, type SwapReceipt } from "../../lib/swap-types";
+import { buildSwap, swapAmountFits, swapAmountMessage, venueFee, type SwapVenue, type SwapReceipt } from "../../lib/swap-types";
 import { type Source } from "../../lib/treasury-types";
 import { useWallet } from "../wallet";
 
@@ -36,8 +36,8 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
   const direct = !jar && !selected;
   const wrappedLabel = "test " + venue.wrappedSymbol;
   const outputLabel = "test " + venue.outputSymbol;
-  const amountMessage = `Enter 0.0001 to 0.01 test ${venue.native}.`;
-  const [amount, setAmount] = useState("0.001");
+  const amountMessage = swapAmountMessage(venue);
+  const [amount, setAmount] = useState(venue.version === 4 ? "0.01" : "0.001");
   const [quote, setQuote] = useState<Quote | null>(null);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -137,7 +137,7 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
       return;
     }
     const units = parseEther(amount);
-    if (units < swapMin || units > swapMax) {
+    if (!swapAmountFits(units,venue)) {
       setError(amountMessage);
       return;
     }
@@ -164,7 +164,7 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
       const previous = readPending(key);
       if (previous) { setPending(previous); setQuote(null); return; }
       const minimum = BigInt(quote.minimum);
-      if (minimum <= 0n || BigInt(quote.fee) !== swapFee(units) || !isAddressEqual(quote.recipient,recipient)) throw new Error("The quote doesn’t match this swap.");
+      if (minimum <= 0n || BigInt(quote.fee) !== venueFee(units,venue.chain) || !isAddressEqual(quote.recipient,recipient)) throw new Error("The quote doesn’t match this swap.");
       const data = buildSwap(owner,recipient,venue.outputToken,units,minimum,BigInt(quote.deadline),venue);
       const hash = await sendTreasuryTransaction(owner,venue.router,data,units,venue.chain);
       trackReceipt(hash);
@@ -177,8 +177,8 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
 
   return <article className="treasury-review source-card" aria-labelledby={id+"-title"}>
     <header className="source-card-heading">
-      <span className="source-network-mark" data-chain={venue.chain} aria-hidden="true">{venue.chain === 97 ? "◆" : venue.chain === 84532 ? "▰" : "♦"}</span>
-      <div><p>{venue.network}</p><h3 id={id+"-title"}>{venue.dex} <small>v3</small></h3></div>
+      <span className="source-network-mark" data-chain={venue.chain} aria-hidden="true">{venue.version === 4 ? "◠" : venue.chain === 84532 ? "▰" : "♦"}</span>
+      <div><p>{venue.network}</p><h3 id={id+"-title"}>{venue.dex} <small>v{venue.version}</small></h3></div>
     </header>
     <form className="swap-form" onSubmit={review}>
       <p className="source-pair">{venue.native} <span aria-hidden="true">→</span> {venue.outputSymbol}</p>
@@ -189,7 +189,8 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
             {available.map(source=><option key={source.address} value={source.address}>Saved jar · {source.address.slice(0,8)}…{source.address.slice(-4)}</option>)}
           </select>
         </label>}
-      {!jar && <p>App fee · 0.2% in {wrappedLabel} to {direct ? "your wallet" : "the selected jar"}.</p>}
+      {!jar && <p>App fee · {venue.version === 4 ? "Up to " : ""}0.2% in {wrappedLabel} to {direct ? "your wallet" : "the selected jar"}.</p>}
+      {venue.version === 4 && <p>Arc also uses test USDC for network fees. This test pool’s exchange rate can differ from the real market rate.</p>}
       <label htmlFor={id+"-amount"}>Pay in test {venue.native}</label>
       <input id={id+"-amount"} name="amount" inputMode="decimal" autoComplete="off" required value={amount}
         disabled={busy || Boolean(pending)} onChange={e => { setAmount(e.target.value); setQuote(null); setError(""); }} />

@@ -18,7 +18,7 @@ type WalletState = {
   connect: (trigger: HTMLButtonElement) => void;
   disconnect: () => void;
   showWallet: () => void;
-  sendTreasuryTransaction: (owner: Address, to: Address, data: Hex, value?: bigint, chain?: 84532 | 11155111 | 97) => Promise<Hex>;
+  sendTreasuryTransaction: (owner: Address, to: Address, data: Hex, value?: bigint, chain?: 84532 | 11155111 | 5042002) => Promise<Hex>;
 };
 const Wallet = createContext<WalletState | null>(null);
 
@@ -40,10 +40,10 @@ async function selectNetwork(wallet: OWSProxyCore, chain = 84532) {
   try {
     await wallet.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
   } catch (error) {
-    if (chain !== 97 || !error || typeof error !== "object" || !("code" in error) || error.code !== 4902) throw error;
+    if (chain !== 5042002 || !error || typeof error !== "object" || !("code" in error) || error.code !== 4902) throw error;
     await wallet.ethereum.request({method:"wallet_addEthereumChain",params:[{
-      chainId,chainName:"BNB Smart Chain Testnet",nativeCurrency:{name:"Test BNB",symbol:"BNB",decimals:18},
-      rpcUrls:["https://bsc-testnet-rpc.publicnode.com"],blockExplorerUrls:["https://testnet.bscscan.com"],
+      chainId,chainName:"Arc Testnet",nativeCurrency:{name:"Test USDC",symbol:"USDC",decimals:18},
+      rpcUrls:["https://rpc.testnet.arc.io"],blockExplorerUrls:["https://testnet.arcscan.app"],
     }]});
     if (BigInt(await wallet.ethereum.request({ method: "eth_chainId" })) !== BigInt(chain)) {
       await wallet.ethereum.request({ method:"wallet_switchEthereumChain",params:[{chainId}]});
