@@ -2,7 +2,7 @@
 
 JarX is for a wallet, swap app or protocol that earns fees in several tokens and wants one treasury payout. The collector picks the destination and sets a delivery budget. JarX follows each fee into its chain’s jar, recognizes the payment from a basket release, and groups those payments until delivery is worth the cost.
 
-**Status.** The wallet workspace saves watched addresses and treasury setup in PostgreSQL. The shared factory is live on Base Sepolia. JarX can create a vault and upstream TJAR pair in one collector transaction. The individual setup and basket payout have been exercised on a local EVM. The first public collector creation is pending. [Deployment manifest](./deployments/base-sepolia.json) · [Build plan](./BUILD_PLAN.md)
+**Status.** The shared factory and collector treasury creation work on Base Sepolia. A created treasury can quote a Uniswap v3 test ETH swap that sends a WETH fee into its jar. JarX stores verified swap-fee receipts per collector. [Deployment manifest](./deployments/base-sepolia.json) · [Build plan](./BUILD_PLAN.md)
 
 ## How a collector will use JarX
 
@@ -61,6 +61,12 @@ Use Node 22, PostgreSQL and Foundry. Set `DATABASE_URL` and `JARX_SESSION_SECRET
 4. **Check the build locally.** Run `npm run contracts:prepare`, `forge test`, `npm run test:storage`, `npm run test:setup`, `npm run build` and `npm run test:wallet`. The browser test needs installed Chrome and trusted local certificate files. The tests start disposable databases and a local EVM. The automated wallet provides test signatures. A final device check requires your own 1Shot passkey.
 
 After test USDC arrives in the vault, **Claim USDC** opens an amount review. Choose an amount or **Max**, then sign in 1Shot. JarX checks the live vault balance and verifies the receipt against the USDC transfer to the owner. The latest claim receipt is remembered in that browser. The vault balance is read from Base Sepolia.
+
+## Send a swap fee to your jar
+
+Open **Swap and collect a fee** in a created treasury. Enter 0.0001 to 0.01 Base Sepolia test ETH and select **Get swap quote**. The quote shows expected test USDC, a minimum output and the 0.2% app fee in test WETH. The wallet needs test ETH for the swap input. 1Shot quotes the network fee separately. When you approve, Uniswap’s Universal Router wraps the input, sends the stated WETH fee to the treasury’s jar and swaps the remaining WETH into test USDC for the caller in one transaction. Testnet quotes use the existing 0.3% v3 pool and expire after five minutes.
+
+**App fee activity** appears after JarX matches the pool swap, the wallet’s USDC transfer and the jar’s WETH transfer in the same receipt. **Find a swap receipt** can recover a transaction hash from 1Shot after an interrupted session. The vault balance changes when the jar’s basket is purchased or when the vault receives test USDC separately. Run `npm run test:swap` to check success and reversion against a local fork of Base Sepolia. [Uniswap v3 Base deployments](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-base-deployments)
 
 ## Contract verification
 

@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
 import { migrate } from "../scripts/migrate.mjs";
-import { claim, attach, workspaceState, startJob, recordSubmission } from "../lib/workspace-store";
+import { claim, attach, workspaceState, startJob, recordSubmission, recordSwap, recentSwaps } from "../lib/workspace-store";
 import { createServer } from "node:net";
 
 const probe = createServer();
@@ -38,6 +38,10 @@ try {
   assert.equal(await claim(a),null);
   assert.equal((await workspaceState(b)).job.hash,null);
   assert.equal((await workspaceState(a)).job.hash,hash);
+  const swap = { hash, block:"102", blockHash:hash, time:100, index:4, fee:"2", input:"1000", output:"1" };
+  await Promise.all([recordSwap(a,swap),recordSwap(a,swap)]);
+  assert.deepEqual(await recentSwaps(a),[swap]);
+  assert.deepEqual(await recentSwaps(b),[]);
   console.log("PASS migrations twice, wallet isolation, concurrent setup, lease and durable hash");
 } finally {
   await client.end();

@@ -162,6 +162,11 @@ try {
   await page.getByRole("button",{name:"Create with 1Shot"}).click();
   assert.equal((await submission).status(), 200, "Accept the relayed receipt as the wallet's submission");
   await expect(page.getByText("Deployment confirmed", { exact:true })).toBeVisible({timeout:30000});
+  await expect(page.getByRole("heading",{name:"Swap and collect a fee"})).toBeVisible();
+  await expect(page.getByText("Your first confirmed swap fee will appear here.")).toBeVisible();
+  await page.getByLabel("Pay in test ETH").fill("0");
+  await page.getByRole("button",{name:"Get swap quote"}).click();
+  await expect(page.getByRole("alert").getByText("Enter 0.0001 to 0.01 test ETH.")).toBeVisible();
   const feeJar = await page.locator(".treasury-address").innerText();
   assert.match(feeJar, /^0x[0-9a-f]{40}$/i);
   await page.getByRole("button",{name:"Copy fee jar address"}).click();

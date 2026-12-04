@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import type { Address, Hex } from "viem";
 import type { TreasuryProof } from "./treasury-types";
+import { baseTestId } from "./treasury-types";
+import type { SwapReceipt } from "./swap-types";
 
 const poolSlot = globalThis as typeof globalThis & { jarxPool?: Pool };
 function database() {
@@ -50,4 +52,20 @@ export async function clearReverted(owner: Address, hash: Hex) {
 export async function confirm(owner: Address, proof: TreasuryProof) {
   await database().query(`UPDATE jarx.setup_jobs SET proof=$2::jsonb, tx_hash=$3,lease_id=NULL,lease_until=NULL
     WHERE ${scopedJob} AND proof IS NULL`, [owner.toLowerCase(),JSON.stringify(proof),proof.hash]);
+}
+
+export async function recentSwaps(owner: Address): Promise<SwapReceipt[]> {
+  const { rows } = await database().query(
+    `SELECT evidence FROM jarx.swap_receipts WHERE workspace_id=${scope} AND chain_id=$2
+      ORDER BY block_number DESC, log_index DESC LIMIT 15`, [owner.toLowerCase(),baseTestId]);
+  return rows.map(row => row.evidence as SwapReceipt);
+}
+
+export async function recordSwap(owner: Address, receipt: SwapReceipt) {
+  await database().query(
+    `INSERT INTO jarx.swap_receipts(workspace_id,chain_id,tx_hash,log_index,block_number,block_hash,evidence)
+      VALUES (${scope},$2,$3,$4,$5,$6,$7::jsonb)
+      ON CONFLICT (workspace_id,chain_id,tx_hash,log_index) DO UPDATE
+        SET block_number=excluded.block_number, block_hash=excluded.block_hash, evidence=excluded.evidence`,
+    [owner.toLowerCase(),baseTestId,receipt.hash.toLowerCase(),receipt.index,receipt.block,receipt.blockHash.toLowerCase(),JSON.stringify(receipt)]);
 }

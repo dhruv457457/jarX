@@ -6,6 +6,7 @@ import { isAddressEqual, type Address, type Hex } from "viem";
 import { createTreasuryData, type Source, type WorkspaceData } from "../../lib/treasury-types";
 import { CreatedTreasury, SetupReview, TreasuryChoices } from "./treasury-design";
 import { VaultBalance } from "./vault-balance";
+import { TreasurySwap } from "./treasury-swap";
 import { useWallet } from "../wallet";
 
 type Result = WorkspaceData & {
@@ -158,6 +159,7 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
         <button className="workspace-primary" disabled={busy}>Check and save address</button></form>{status}</section>{sources}
     </> : proof ? <CreatedTreasury proof={proof}>
       <VaultBalance key={proof.vault} proof={proof} />
+      <TreasurySwap key={proof.jar} proof={proof} />
       {sources}
       <Link href="/workspace?setup=connect" className="workspace-secondary treasury-watch-link">Watch an existing address</Link>
     </CreatedTreasury> : choice === "create" ? <SetupReview data={state} busy={busy} walletOpen={walletOpen}

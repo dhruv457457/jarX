@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { OWSProxyCore } from "@1shotapi/ows-provider/evm";
-import { getAddress, isAddress, type Address, type Hex } from "viem";
+import { getAddress, isAddress, toHex, type Address, type Hex } from "viem";
 
 const preference = "jarx.connectOnReturn";
 const walletUrl = "https://wallet.1shotapi.com/";
@@ -18,7 +18,7 @@ type WalletState = {
   connect: (trigger: HTMLButtonElement) => void;
   disconnect: () => void;
   showWallet: () => void;
-  sendTreasuryTransaction: (owner: Address, to: Address, data: Hex) => Promise<Hex>;
+  sendTreasuryTransaction: (owner: Address, to: Address, data: Hex, value?: bigint) => Promise<Hex>;
 };
 const Wallet = createContext<WalletState | null>(null);
 
@@ -373,7 +373,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     status, address, message, errorInDialog: Boolean(diagnostic),
     connect: startConnection,
     disconnect: () => reset(),
-    async sendTreasuryTransaction(expectedOwner, to, data) {
+    async sendTreasuryTransaction(expectedOwner, to, data, value = 0n) {
       const wallet = proxy.current;
       const owner = activeAccount.current;
       if (!wallet || owner !== expectedOwner || status !== "ready") {
@@ -393,7 +393,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         if (generation.current !== id || firstAddress(accounts) !== owner) {
           throw new Error("Select your connected account on Base Sepolia before signing.");
         }
-        const hash = await wallet.ethereum.request({ method: "eth_sendTransaction", params: [{ from: accounts[0], to: EVMAccountAddressSchema.parse(to), data: HexString(data) }] });
+        const hash = await wallet.ethereum.request({ method: "eth_sendTransaction", params: [{
+          from: accounts[0], to: EVMAccountAddressSchema.parse(to), data: HexString(data),
+          ...(value > 0n ? { value: HexString(toHex(value)) } : {}),
+        }] });
         if (typeof hash !== "string" || !/^0x[\da-f]{64}$/i.test(hash)) throw new Error("The wallet returned no transaction hash. Check its activity before retrying.");
         return hash as Hex;
       } finally {

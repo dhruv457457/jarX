@@ -527,7 +527,44 @@ html:has(.wallet-dialog[open]) {
 .sources-list h2 { margin-block-end: .75rem; }
 .source-read { color: var(--treasury-action); }
 
+.swap-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 28rem) minmax(0, 1fr);
+  align-items: start;
+  gap: 1.5rem;
+  margin-block-start: 2rem;
+}
+.swap-form > p, .swap-form > label, .swap-form > .vault-actions, .swap-activity > p {
+  margin-block-start: .8rem;
+}
+.swap-form > label { display: block; font-weight: 600; }
+.swap-form > input, .swap-recovery input {
+  width: 100%;
+  min-height: 44px;
+  margin-block-start: .4rem;
+  padding: .55rem .75rem;
+  border: 1px solid var(--treasury-control);
+  border-radius: 6px;
+  background: var(--treasury-canvas);
+  color: inherit;
+}
+.swap-recovery { margin-block-start: .65rem; }
+.swap-recovery input { flex: 1 1 15rem; min-width: 0; margin: 0; }
+.swap-recovery > .vault-actions { margin-block-start: .4rem; }
+.swap-activity { padding: 1.35rem 0; }
+.swap-activity ul { padding: 0; list-style: none; }
+.swap-activity li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1.25rem;
+  padding-block: .85rem;
+  border-block-end: 1px solid var(--treasury-rule);
+}
+
 @media (max-width: 900px) {
+  .swap-workbench { grid-template-columns: minmax(0, 1fr); }
   .treasury-layout { grid-template-columns: minmax(0, 1fr); }
   .treasury-review { order: -1; }
   .treasury-entry-options { order: -1; }
