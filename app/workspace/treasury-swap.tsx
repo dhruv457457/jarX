@@ -2,13 +2,14 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { formatEther, formatUnits, isAddressEqual, isHash, parseEther, type Address, type Hex } from "viem";
-import { buildSwap, swapAmountFits, swapAmountMessage, venueFee, type SwapVenue, type SwapReceipt } from "../../lib/swap-types";
+import { buildSwap, feeAsset, swapAmountFits, swapAmountMessage, venueFee, type SwapVenue, type SwapReceipt } from "../../lib/swap-types";
 import { type Source } from "../../lib/treasury-types";
 import { useWallet } from "../wallet";
 
 type Quote = {
   minimum: string; output: string; fee: string; deadline: number; block: string; funded: boolean; balance: string; recipient: Address;
 };
+type FeeBalance = {amount: string; block: string; recipient: Address};
 
 function readPending(key: string) {
   try {
@@ -33,7 +34,7 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
   const [selected, setSelected] = useState("");
   const available = sources.filter(source=>source.chain === venue.chain && source.kind === "jar");
   const recipient = jar ?? available.find(source=>source.address === selected)?.address ?? owner;
-  const direct = !jar && !selected;
+  const direct = isAddressEqual(recipient,owner);
   const wrappedLabel = "test " + venue.wrappedSymbol;
   const outputLabel = "test " + venue.outputSymbol;
   const amountMessage = swapAmountMessage(venue);
@@ -43,6 +44,8 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
   const inFlight = useRef(false);
   const [pending, setPending] = useState(() => readPending(key));
   const [history, setHistory] = useState<SwapReceipt[]>([]);
+  const [balance, setBalance] = useState<FeeBalance | null>(null);
+  const [balanceError, setBalanceError] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [error, setError] = useState("");
   const [historyError, setHistoryError] = useState("");
@@ -85,6 +88,22 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
   }, [owner, pending, retry, venue.chain]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    setBalance(null);
+    setBalanceError(false);
+    void fetch(`/api/workspace/swaps?chain=${venue.chain}&recipient=${recipient}`,{
+      headers:{"X-JarX-Account":owner},signal:controller.signal,
+    }).then(async response=>{
+      if (!response.ok) throw new Error();
+      const result = await response.json();
+      if (!controller.signal.aborted) setBalance(result);
+    }).catch(()=>{
+      if (!controller.signal.aborted) setBalanceError(true);
+    });
+    return () => controller.abort();
+  }, [owner,recipient,venue.chain,pending,retry]);
+
+  useEffect(() => {
     if (!pending) return;
     const hash = pending;
     const controller = new AbortController();
@@ -106,7 +125,8 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
         }
         if (result.status === "confirmed") {
           const fee = formatEther(BigInt(result.evidence.fee));
-          setNotice(`Swap confirmed. ${fee} test WETH reached your fee jar.`);
+          const destination = isAddressEqual(result.evidence.recipient,owner) ? "your wallet" : "your fee jar";
+          setNotice(`Swap confirmed. ${fee} ${wrappedLabel} reached ${destination}.`);
           onFeeConfirmed();
         } else {
           setNotice("");
@@ -219,13 +239,27 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert" className="setup-error">{error}</p>}
     </form>
+    <section className="swap-activity" aria-label={venue.network + " fee destination balance"}>
+      <h4>{direct ? "Wallet balance" : "Jar balance"}</h4>
+      {balance && isAddressEqual(balance.recipient,recipient) ? <>
+        <p><strong>{formatUnits(BigInt(balance.amount),feeAsset(venue).decimals)} {wrappedLabel}</strong></p>
+        <p className="vault-block">Block {balance.block} · <a className="treasury-link"
+          href={venue.explorer + "/address/" + recipient} target="_blank" rel="noreferrer">Fee destination ↗</a></p>
+      </> : balanceError ? <p role="status">Balance unavailable. <button type="button" onClick={()=>setRetry(value=>value+1)}>Retry</button></p>
+        : <p role="status">Checking balance…</p>}
+      {venue.chain !== 84532 && <p>{venue.version === 4
+        ? "Held on Arc. Review these funds before moving them to your Base treasury."
+        : "Held on Ethereum Sepolia. WETH needs conversion to USDC before Circle delivery."}</p>}
+    </section>
     <section className="swap-activity" aria-label={venue.network + " fee activity"}>
       <h4>Recent fees</h4>
       {historyError ? <p role="status">{historyError} <button type="button" onClick={() => setRetry(value => value+1)}>Retry</button></p>
         : !history.length ? <p>Your first confirmed swap fee will appear here.</p>
         : <ul>{(showHistory ? history : history.slice(0,3)).map(receipt => <li key={receipt.hash+":"+receipt.index}>
           <div><strong>{formatEther(BigInt(receipt.fee))} {wrappedLabel}</strong>
-            <p>{formatEther(BigInt(receipt.input))} {venue.native} → {formatUnits(BigInt(receipt.output),venue.decimals)} {venue.outputSymbol}</p></div>
+            <p>{formatEther(BigInt(receipt.input))} {venue.native} → {formatUnits(BigInt(receipt.output),venue.decimals)} {venue.outputSymbol}</p>
+            {receipt.recipient && <p>Fee to {isAddressEqual(receipt.recipient,owner) ? "your wallet" :
+              `jar ${receipt.recipient.slice(0,8)}…${receipt.recipient.slice(-4)}`}</p>}</div>
           <a className="treasury-link" href={explorer+receipt.hash} target="_blank" rel="noreferrer">View swap receipt ↗</a>
         </li>)}</ul>}
       {history.length > 3 && <button type="button" aria-expanded={showHistory} onClick={()=>setShowHistory(value=>!value)}>

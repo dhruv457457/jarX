@@ -1,5 +1,5 @@
 import { encodeAbiParameters, encodeFunctionData, encodePacked, getAddress, parseAbi, parseAbiItem, type Address, type Hex } from "viem";
-import { arcSwapInputs, arcTestId, arcUsdcScale, arcVenue } from "./arc-swap";
+import { arcSwapInputs, arcTestId, arcUsdc, arcUsdcScale, arcVenue } from "./arc-swap";
 
 export type SwapReceipt = {
   hash: Hex;
@@ -43,6 +43,10 @@ export const swapVenues = [
   arcVenue,
 ] as const;
 export type SwapVenue = typeof swapVenues[number];
+
+export function feeAsset(venue: SwapVenue): {address: Address; decimals: number} {
+  return venue.version === 4 ? {address:arcUsdc,decimals:6} : {address:venue.wrapped,decimals:18};
+}
 
 export function swapVenue(chain: unknown) {
   return swapVenues.find(venue => venue.chain === chain);

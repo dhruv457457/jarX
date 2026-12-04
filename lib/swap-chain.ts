@@ -5,13 +5,24 @@ import {
 import { baseClient, SetupNotice } from "./treasury-chain";
 import { networkClient } from "./networks";
 import { type TreasuryProof } from "./treasury-types";
-import { buildSwap, poolSwapEvent, venueFee, swapVenues, type SwapReceipt, type SwapVenue } from "./swap-types";
-import { arcPoolKey, arcQuoterAbi, arcSwapEvent, arcUsdc, arcUsdcScale } from "./arc-swap";
+import { buildSwap, feeAsset, poolSwapEvent, venueFee, swapVenues, type SwapReceipt, type SwapVenue } from "./swap-types";
+import { arcPoolKey, arcQuoterAbi, arcSwapEvent, arcUsdcScale } from "./arc-swap";
 
 const quoterAbi = parseAbi([
   "function quoteExactInputSingle((address tokenIn,address tokenOut,uint256 amountIn,uint24 fee,uint160 sqrtPriceLimitX96)) returns (uint256,uint160,uint32,uint256)",
 ]);
 type SwapTreasury = Pick<TreasuryProof,"collector" | "jar">;
+
+export async function readFeeBalance(venue: SwapVenue, recipient: Address) {
+  const client = networkClient(venue.chain);
+  const [chain,blockNumber] = await Promise.all([client.getChainId(),client.getBlockNumber()]);
+  if (chain !== venue.chain) throw new SetupNotice("The selected swap network is unavailable.");
+  const asset = feeAsset(venue);
+  const amount = await client.readContract({
+    address:asset.address,abi:erc20Abi,functionName:"balanceOf",args:[recipient],blockNumber,
+  });
+  return { amount:amount.toString(),block:blockNumber.toString(),recipient };
+}
 export async function quoteWeth(client: ReturnType<typeof baseClient>, amount: bigint, blockNumber: bigint) {
   return quotePool(client,swapVenues[0],amount,blockNumber);
 }
@@ -75,7 +86,7 @@ export async function verifyTreasurySwap(proof: SwapTreasury, hash: Hex, venue: 
 }
 
 export function swapCredits(logs: TransactionReceipt["logs"], proof: SwapTreasury, venue: SwapVenue, otherRecipients: Address[] = []) {
-  const inputToken = venue.version === 4 ? arcUsdc : venue.wrapped;
+  const inputToken = feeAsset(venue).address;
   const inputIsToken0 = inputToken.toLowerCase() < venue.outputToken.toLowerCase();
   const outputSource = venue.version === 4 ? venue.poolManager : venue.pool;
   const unitScale = venue.version === 4 ? arcUsdcScale : 1n;

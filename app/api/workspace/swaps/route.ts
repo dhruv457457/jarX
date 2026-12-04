@@ -3,7 +3,7 @@ import { isAddress, isAddressEqual, isHash, type Address } from "viem";
 import { requestOrigin, sessionOwner } from "../../../../lib/session-request";
 import { recordSwap, recentSwaps, workspaceState } from "../../../../lib/workspace-store";
 import { SetupNotice } from "../../../../lib/treasury-chain";
-import { quoteTreasurySwap, verifyTreasurySwap } from "../../../../lib/swap-chain";
+import { quoteTreasurySwap, readFeeBalance, verifyTreasurySwap } from "../../../../lib/swap-chain";
 import { swapAmountFits, swapAmountMessage, swapVenue } from "../../../../lib/swap-types";
 import { inspect } from "../../../../lib/inspect";
 import { baseTestId, type Source } from "../../../../lib/treasury-types";
@@ -22,7 +22,18 @@ export async function GET(request: NextRequest) {
   if (!owner) return json({ error:"Reconnect to view swap activity." },401);
   const venue = swapVenue(Number(request.nextUrl.searchParams.get("chain") ?? baseTestId));
   if (!venue) return json({error:"Choose a supported test network."},400);
-  try { return json({ swaps:await recentSwaps(owner,venue.chain) }); }
+  try {
+    const recipient = request.nextUrl.searchParams.get("recipient");
+    if (recipient === null) return json({ swaps:await recentSwaps(owner,venue.chain) });
+    if (!isAddress(recipient,{strict:false})) return json({error:"Choose a valid fee destination."},400);
+    const {job,sources} = await workspaceState(owner);
+    const allowed = venue.chain === baseTestId
+      ? job?.proof && isAddressEqual(job.proof.jar,recipient)
+      : isAddressEqual(owner,recipient) || (sources as Source[]).some(source =>
+        source.chain === venue.chain && source.kind === "jar" && isAddressEqual(source.address,recipient));
+    if (!allowed) return json({error:"Choose a fee destination saved to your workspace."},400);
+    return json(await readFeeBalance(venue,recipient));
+  }
   catch { return json({ error:"JarX couldn’t load swap activity." },503); }
 }
 
