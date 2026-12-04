@@ -415,7 +415,13 @@ html:has(.wallet-dialog[open]) {
 
 .confirmed-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .6rem 1rem; }
 .treasury-shortcuts { display:flex; flex-wrap:wrap; gap:.65rem; margin-block-end:1.25rem; }
-#vault-balance-title, #treasury-agent-title, #buyer-review-title { scroll-margin-block-start:1.5rem; }
+#vault-balance-title, #treasury-agent-title, #buyer-review-title, #delivery-title { scroll-margin-block-start:1.5rem; }
+.delivery-panel { margin-block-end:1.5rem; }
+.delivery-panel > header { background:transparent; }
+.delivery-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,23rem),1fr)); gap:1.5rem; margin-block-start:.75rem; }
+.delivery-tracking { min-width:0; overflow-wrap:anywhere; }
+.delivery-tracking .vault-actions { align-items:center; flex-wrap:wrap; margin-block-start:.65rem; }
+.delivery-history-item { display:block; margin-block-start:.5rem; }
 .treasury-confirmed { color: #c6db9f; font-size: .875rem; font-weight: 600; }
 .treasury-confirmed::before { content: "✓ "; }
 .workspace code { font-family: var(--mono); font-size: .8125rem; overflow-wrap: anywhere; }

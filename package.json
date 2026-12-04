@@ -18,6 +18,7 @@
     "test:arc-swap": "tsx tests/arc-swap.mts",
     "buyer": "node --env-file=.env.local --import tsx scripts/buyer.mts",
     "test:buyer": "tsx tests/buyer.mts",
+    "test:delivery": "tsx tests/delivery.mts",
     "treasury:watch": "node --env-file=.env.local --import tsx scripts/treasury-agent.mts --watch"
   },
   "dependencies": {

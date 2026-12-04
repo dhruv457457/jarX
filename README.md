@@ -30,7 +30,7 @@ These checks exercised existing liquidity with small quote requests. Testnet tok
 
 **What needs deployment?** Share the exchange and its liquidity across customers on each chain. Provision an owner-controlled jar, releaser and payout configuration for each fee source that needs them. The Uniswap TJAR registry lists mainnets for Ethereum, Base and BNB. For these testnets, plan a JarX deployment from pinned upstream source, with its own published addresses and verified configuration before routing fees. Seed a shared pair only when the desired test tokens lack a usable route. [Official TJAR deployments](https://developers.uniswap.org/docs/protocols/tjar/deployments)
 
-**First cross-chain delivery.** Target a Base Sepolia release paid in Circle test USDC and delivery to an Ethereum Sepolia treasury. Verify the bridge, wallet authority and destination mint together before enabling the route. A pending transfer retains its original source receipt across retries. [Circle network and asset support](https://developers.circle.com/cctp/concepts/supported-chains-and-domains) · [Circle USDC addresses](https://developers.circle.com/stablecoins/usdc-contract-addresses)
+**First cross-chain delivery.** Claim the USDC proceeds of a Base Sepolia release and approve delivery to an Ethereum Sepolia treasury. A pending transfer retains its original source receipt across retries. [Circle network and asset support](https://developers.circle.com/cctp/concepts/supported-chains-and-domains) · [Circle USDC addresses](https://developers.circle.com/stablecoins/usdc-contract-addresses)
 
 ## Run locally
 
@@ -80,13 +80,21 @@ Open **In your fee jar** and select **Check buyer decision**. The buyer values W
 
 - Run one read-only check with `node --env-file=.env.local --import tsx scripts/buyer.mts --owner YOUR_WALLET`. Add `--watch` to repeat the check every five minutes and save its result in the workspace.
 - To buy one qualifying basket, set a separate funded `JARX_BUYER_PRIVATE_KEY` in the ignored environment and add `--execute --max-usdc 25 --max-gas-eth 0.001` to the same command. The buyer uses Base Sepolia, approves the exact amount, rechecks the basket before bidding, and verifies the vault credit and received tokens. Actual L1 fees can change while a transaction is pending.
-- If submission is uncertain, rerun against the same wallet and collector to reconcile the saved hash. A pending or unverified transaction blocks another send. The buyer receives the released assets. Resale execution and cross-chain delivery are future work.
+- If submission is uncertain, rerun against the same wallet and collector to reconcile the saved hash. A pending or unverified transaction blocks another send. The buyer receives the released assets. Buyer resale execution is future work.
 
 ### Base Sepolia treasury agent
 
 Open **Available to claim → Treasury agent → Set payout rule**. Save a minimum vault balance, a maximum amount per claim, and a percentage limit on estimated network costs. Select **Check payout rule**. A qualifying balance offers **Review agent’s claim**, which refreshes the recommendation before opening the owner’s existing 1Shot claim flow. Confirm the exact fee in 1Shot. The estimate covers the Base network cost of the direct vault call. The payout rule is advisory for this path and the owner signs to withdraw to their own wallet.
 
 Run `npm run treasury:watch` alongside the app to check enabled rules approximately every five minutes, or on the next pass after JarX records a payout receipt. The worker needs the workspace database and Base Sepolia RPC. It uses no signing key or model calls. Rule changes clear the previous recommendation. **Pause monitoring** stops future checks by the worker.
+
+### Deliver test USDC to Ethereum Sepolia
+
+Open **Cross-chain delivery**. Enter the Ethereum Sepolia recipient and an amount from your Base Sepolia wallet. If your proceeds are in the Base payout vault, claim them into that wallet first. Get a quote to see the maximum Circle fee and minimum the recipient can receive. Review any separate approval or network charge in 1Shot. After an exact allowance approval confirms, refresh the quote and confirm delivery in 1Shot.
+
+JarX uses Circle’s Standard Transfer with Forwarding Service. Standard transfers wait for source finality before Circle submits the destination mint. Refresh the workspace to resume from the saved source receipt, or paste its hash under **Recover a delivery**. JarX shows **Delivered** after matching the attested message and Ethereum Sepolia USDC mint to the original burn. If forwarding stalls, you can finish from the attestation in 1Shot on Ethereum Sepolia or provide the destination receipt hash. [Circle forwarding](https://developers.circle.com/cctp/concepts/forwarding-service)
+
+In the public testnet run, the project wallet burned 1 test USDC and JarX verified a destination credit of 0.939860 test USDC after the Circle fee. [Base Sepolia burn receipt](https://sepolia.basescan.org/tx/0xac6b95a2f10567daad256e4e9e7301718888b077d8504d2894278a271b872909) · [Ethereum Sepolia mint receipt](https://sepolia.etherscan.io/tx/0x609c76620eccccdf8af8f81e1266bd9d87cbdb07a03d8a37bfcd2ae806d1ba9b)
 
 ## Contract verification
 

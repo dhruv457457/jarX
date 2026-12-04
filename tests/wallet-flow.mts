@@ -163,11 +163,16 @@ try {
   assert.equal((await submission).status(), 200, "Accept the relayed receipt as the wallet's submission");
   await expect(page.getByText("Deployment confirmed", { exact:true })).toBeVisible({timeout:30000});
   const shortcuts = page.getByRole("navigation",{name:"Treasury shortcuts"});
-  for (const [name,anchor] of [["Available to claim","vault-balance-title"],["Basket buyer","buyer-review-title"],["Treasury agent","treasury-agent-title"]]) {
+  for (const [name,anchor] of [["Available to claim","vault-balance-title"],["Basket buyer","buyer-review-title"],["Treasury agent","treasury-agent-title"],["Cross-chain delivery","delivery-title"]]) {
     await shortcuts.getByRole("link",{name}).click();
     await expect(page).toHaveURL(new RegExp("#"+anchor+"$"));
     await expect(page.getByRole("heading",{name,exact:true})).toBeInViewport();
   }
+  const deliveryForm = page.getByRole("region",{name:"Cross-chain delivery"});
+  await expect(deliveryForm.getByLabel("Ethereum Sepolia recipient")).toHaveValue(account.address);
+  await deliveryForm.getByLabel("Amount in test USDC").fill("0");
+  await deliveryForm.getByRole("button",{name:"Get delivery quote"}).click();
+  await expect(deliveryForm.getByRole("alert")).toHaveText("Enter a positive test USDC amount.");
   await expect(page.getByRole("heading",{name:"Swap and collect a fee"})).toBeVisible();
   const cards = page.locator(".source-card");
   await expect(cards).toHaveCount(3);
@@ -217,7 +222,7 @@ try {
   await expect(page.getByText("Available to claim from your payout vault").locator("xpath=following-sibling::dd")).toHaveText("25 test USDC");
   await page.getByRole("button",{name:"Check payout rule"}).click();
   await page.getByRole("button",{name:"Review agent’s claim"}).click();
-  await expect(page.getByLabel("Amount in test USDC")).toHaveValue("10");
+  await expect(page.locator("#claim-amount")).toHaveValue("10");
   await page.getByRole("button", { name:"Review in 1Shot" }).click();
   await expect(page.getByText("Claimed 10 test USDC", { exact:true })).toBeVisible({timeout:15000});
   await expect(page.locator(".vault-amount")).toHaveText("15 test USDC");

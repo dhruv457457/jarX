@@ -98,6 +98,7 @@ export function CreatedTreasury({ proof, children }: { proof: TreasuryProof; chi
     <nav className="treasury-shortcuts" aria-label="Treasury shortcuts">
       <a className="workspace-secondary" href="#vault-balance-title">Available to claim</a>
       <a className="workspace-secondary" href="#treasury-agent-title">Treasury agent</a>
+      <a className="workspace-secondary" href="#delivery-title">Cross-chain delivery</a>
       <a className="workspace-secondary" href="#buyer-review-title">Basket buyer</a>
     </nav>
     <div className="treasury-layout">

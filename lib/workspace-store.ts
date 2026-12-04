@@ -6,6 +6,7 @@ import { baseTestId } from "./treasury-types";
 import type { SwapReceipt } from "./swap-types";
 import type { BuyerReview } from "./buyer";
 import type { TreasuryDecision, TreasuryRule } from "./treasury-policy";
+import type { DeliveryRecord } from "./delivery-types";
 
 const poolSlot = globalThis as typeof globalThis & { jarxPool?: Pool };
 function database() {
@@ -21,6 +22,36 @@ async function workspaceId(owner: Address) {
 }
 const scope = "(SELECT id FROM jarx.workspaces WHERE owner=$1)";
 const scopedJob = `workspace_id=${scope} AND chain_id=84532 AND config_version=1`;
+const deliveryColumns = `source_hash AS "sourceHash",destination_hash AS "destinationHash",recipient,amount::text,
+  max_fee::text AS "maxFee",received::text,state,updated_at AS "updatedAt",xmin::text AS "rowVersion"`;
+type StoredDelivery = DeliveryRecord & {rowVersion:string};
+
+export async function deliveryHistory(owner:Address, hash?:Hex):Promise<StoredDelivery[]> {
+  const {rows} = await database().query(`SELECT ${deliveryColumns} FROM jarx.deliveries WHERE workspace_id=${scope}
+    ${hash ? "AND source_hash=$2" : ""} ORDER BY updated_at DESC LIMIT 15`,
+    hash ? [owner.toLowerCase(),hash.toLowerCase()] : [owner.toLowerCase()]);
+  return rows;
+}
+
+export async function recordDelivery(owner:Address,record:Omit<DeliveryRecord,"updatedAt">,previous?:StoredDelivery) {
+  if (previous && previous.state === record.state && previous.received === record.received &&
+      previous.destinationHash?.toLowerCase() === record.destinationHash?.toLowerCase() &&
+      previous.recipient.toLowerCase() === record.recipient.toLowerCase() &&
+      previous.amount === record.amount && previous.maxFee === record.maxFee) return previous;
+  const inputs=[owner.toLowerCase(),record.sourceHash.toLowerCase(),record.destinationHash?.toLowerCase()??null,
+    record.recipient.toLowerCase(),record.amount,record.maxFee,record.received,record.state];
+  if (!previous) {
+    await database().query(`INSERT INTO jarx.deliveries
+      (workspace_id,source_hash,destination_hash,recipient,amount,max_fee,received,state)
+      VALUES (${scope},$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,inputs);
+  } else {
+    await database().query(`UPDATE jarx.deliveries SET destination_hash=$3,recipient=$4,amount=$5,max_fee=$6,
+      received=$7,state=$8,updated_at=clock_timestamp()
+      WHERE workspace_id=${scope} AND source_hash=$2 AND xmin::text=$9`,
+      [...inputs,previous.rowVersion]);
+  }
+  return (await deliveryHistory(owner,record.sourceHash))[0];
+}
 
 export async function treasuryAgent(owner:Address): Promise<{rule:TreasuryRule|null;decision:TreasuryDecision|null}> {
   const {rows:[row]} = await database().query(`SELECT revision,enabled,minimum::text,maximum::text,

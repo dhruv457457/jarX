@@ -8,6 +8,7 @@ import { CreatedTreasury, SetupReview, TreasuryChoices } from "./treasury-design
 import { VaultBalance } from "./vault-balance";
 import { TreasurySwap } from "./treasury-swap";
 import { JarSettlement } from "./jar-settlement";
+import { TreasuryDelivery } from "./delivery";
 import { useWallet } from "../wallet";
 import { swapVenues } from "../../lib/swap-types";
 
@@ -180,6 +181,7 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
       </section>
       <JarSettlement proof={proof} refresh={settlementVersion} onRelease={refreshSettlement} />
       <VaultBalance key={proof.vault} proof={proof} settlementVersion={settlementVersion} onClaim={refreshSettlement} />
+      <TreasuryDelivery owner={owner} />
       {sources}
     </CreatedTreasury> : choice === "create" ? <SetupReview data={state} busy={busy} walletOpen={walletOpen}
       onCreate={()=>void action(create)} onSave={()=>void action(()=>call("start"))}

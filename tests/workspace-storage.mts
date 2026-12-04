@@ -8,7 +8,7 @@ import pg from "pg";
 import { migrate } from "../scripts/migrate.mjs";
 import { claim, attach, workspaceState, startJob, recordSubmission, recordSwap, recentSwaps,
   recordPayout, payoutActivity, latestBuyerReview, saveBuyerReview, withBuyerLock,
-  treasuryAgent, saveTreasuryRule, saveTreasuryDecision } from "../lib/workspace-store";
+  treasuryAgent, saveTreasuryRule, saveTreasuryDecision, deliveryHistory, recordDelivery } from "../lib/workspace-store";
 import { assessTreasury, parseTreasuryRule } from "../lib/treasury-policy";
 import { createServer } from "node:net";
 
@@ -85,6 +85,15 @@ try {
   assert.equal((await treasuryAgent(b)).rule,null);
   assert.equal(await saveTreasuryRule(a,{...rule,revision:1,enabled:false}),true);
   assert.equal(await saveTreasuryDecision(a,decision),false);
+  const delivery = {sourceHash:hash,destinationHash:null,recipient:b,amount:"1000000",maxFee:"60140",
+    received:null,state:"waiting_attestation"} as const;
+  const saved = await recordDelivery(a,delivery);
+  assert.equal((await deliveryHistory(a,hash))[0].recipient,b);
+  assert.deepEqual(await deliveryHistory(b),[]);
+  const mintHash = ("0x"+"cd".repeat(32)) as `0x${string}`;
+  await recordDelivery(a,{...delivery,destinationHash:mintHash,received:"950000",state:"delivered"},saved);
+  await recordDelivery(a,{...delivery,state:"ready_to_mint"},saved);
+  assert.equal((await deliveryHistory(a,hash))[0].state,"delivered");
   console.log("PASS migrations twice, wallet isolation, concurrent setup, lease and durable hash");
 } finally {
   await client.end();
