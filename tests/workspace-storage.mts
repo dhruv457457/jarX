@@ -7,7 +7,9 @@ import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
 import { migrate } from "../scripts/migrate.mjs";
 import { claim, attach, workspaceState, startJob, recordSubmission, recordSwap, recentSwaps,
-  recordPayout, payoutActivity, latestBuyerReview, saveBuyerReview, withBuyerLock } from "../lib/workspace-store";
+  recordPayout, payoutActivity, latestBuyerReview, saveBuyerReview, withBuyerLock,
+  treasuryAgent, saveTreasuryRule, saveTreasuryDecision } from "../lib/workspace-store";
+import { assessTreasury, parseTreasuryRule } from "../lib/treasury-policy";
 import { createServer } from "node:net";
 
 const probe = createServer();
@@ -69,6 +71,20 @@ try {
     assert.equal(store.pending?.hash,hash);
     await store.clear();
   });
+  const rule = parseTreasuryRule({revision:0,enabled:true,minimum:"5",maximum:"75",costPercent:"2"});
+  assert.ok(rule);
+  assert.equal(assessTreasury(rule,25_000_000n,1_000_000n).state,"cost_over_limit");
+  assert.deepEqual(assessTreasury(rule,100_000_000n,1_000_000n),{state:"review",amount:"75000000"});
+  assert.equal(assessTreasury(rule,5_000_000n,null).state,"cost_unavailable");
+  assert.equal(await saveTreasuryRule(a,rule),true);
+  assert.equal(await saveTreasuryRule(a,rule),false);
+  const decision = {revision:1,state:"waiting",balance:"2",amount:"2",gasCost:null,block:"123",
+    checkedAt:10,expiresAt:100} as const;
+  assert.equal(await saveTreasuryDecision(a,decision),true);
+  assert.deepEqual((await treasuryAgent(a)).decision,decision);
+  assert.equal((await treasuryAgent(b)).rule,null);
+  assert.equal(await saveTreasuryRule(a,{...rule,revision:1,enabled:false}),true);
+  assert.equal(await saveTreasuryDecision(a,decision),false);
   console.log("PASS migrations twice, wallet isolation, concurrent setup, lease and durable hash");
 } finally {
   await client.end();

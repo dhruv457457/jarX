@@ -184,6 +184,12 @@ try {
   await expect(page.getByRole("status").getByText("Address copied.")).toBeVisible();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), feeJar);
   await expect(page.locator(".vault-amount")).toHaveText("0 test USDC");
+  await page.getByText("Set payout rule",{exact:true}).click();
+  await page.getByLabel("Maximum per claim").fill("10");
+  await page.getByRole("button",{name:"Save payout rule"}).click();
+  await expect(page.getByText("Payout rule saved.")).toBeVisible();
+  await page.getByRole("button",{name:"Check payout rule"}).click();
+  await expect(page.getByText("Waiting for the vault to reach your minimum.")).toBeVisible();
   await page.getByText("Contract addresses", { exact:true }).click();
   const releaser = (await page.getByText("Releaser at setup",{exact:true}).locator("xpath=following-sibling::dd[1]").innerText()).trim();
   assert.match(releaser, /^0x[0-9a-f]{40}$/i);
@@ -203,8 +209,9 @@ try {
   await expect(page.getByText("Buyer payment · 25 test USDC")).toBeVisible();
   await expect(page.locator(".vault-amount")).toHaveText("25 test USDC");
   await expect(page.getByText("Available to claim from your payout vault").locator("xpath=following-sibling::dd")).toHaveText("25 test USDC");
-  await page.getByRole("button", { name:"Claim USDC" }).click();
-  await page.getByLabel("Amount in test USDC").fill("10");
+  await page.getByRole("button",{name:"Check payout rule"}).click();
+  await page.getByRole("button",{name:"Review agent’s claim"}).click();
+  await expect(page.getByLabel("Amount in test USDC")).toHaveValue("10");
   await page.getByRole("button", { name:"Review in 1Shot" }).click();
   await expect(page.getByText("Claimed 10 test USDC", { exact:true })).toBeVisible({timeout:15000});
   await expect(page.locator(".vault-amount")).toHaveText("15 test USDC");
@@ -215,6 +222,11 @@ try {
   await expect(page.getByRole("link",{name:/View creation receipt/})).toHaveAttribute("href",receipt!);
   await expect(page.locator(".treasury-address")).toHaveText(feeJar);
   await expect(page.getByText("Claimed 10 test USDC", { exact:true })).toBeVisible();
+  await page.getByText("Edit payout rule",{exact:true}).click();
+  await expect(page.getByLabel("Maximum per claim")).toHaveValue("10");
+  await page.getByRole("button",{name:"Pause monitoring"}).click();
+  await expect(page.getByText("Monitoring paused.",{exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Check payout rule"})).toHaveCount(0);
   await page.getByRole("button", { name:"Claim USDC" }).click();
   await page.getByRole("button", { name:"Max", exact:true }).click();
   await page.getByRole("button", { name:"Review in 1Shot" }).click();

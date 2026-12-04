@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { encodeFunctionData, formatUnits, isAddressEqual, parseUnits, type Address, type Hex } from "viem";
 import { vaultAbi, type TreasuryProof } from "../../lib/treasury-types";
 import { useWallet } from "../wallet";
+import { TreasuryAgent } from "./treasury-agent";
 
 type VaultRead = {
   balance: string;
@@ -31,6 +32,7 @@ export function VaultBalance({ proof, settlementVersion, onClaim }: {
   const [refresh, setRefresh] = useState(0);
   const [reviewing, setReviewing] = useState(false);
   const [amount, setAmount] = useState("");
+  const [agentRevision, setAgentRevision] = useState<number|null>(null);
   const [claimError, setClaimError] = useState("");
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
@@ -98,7 +100,7 @@ export function VaultBalance({ proof, settlementVersion, onClaim }: {
     try {
       const response = await fetch("/api/workspace/vault", {
         method: "POST", headers: { "Content-Type": "application/json", "X-JarX-Account": proof.collector },
-        body: JSON.stringify({ amount: String(units) }),
+        body: JSON.stringify({ amount: String(units), ...(agentRevision === null ? {} : {agentRevision}) }),
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error);
@@ -115,6 +117,7 @@ export function VaultBalance({ proof, settlementVersion, onClaim }: {
       setRead(null);
       setHash(submitted);
       setReviewing(false);
+      setAgentRevision(null);
       setAmount("");
     } catch (error) {
       const rejected = error && typeof error === "object" && "code" in error && error.code === 4001;
@@ -135,7 +138,7 @@ export function VaultBalance({ proof, settlementVersion, onClaim }: {
       </div>
       <div className="vault-actions">
         {balance !== null && balance > 0n && !pending && !reviewing &&
-          <button type="button" className="workspace-primary" onClick={() => { setClaimError(""); setReviewing(true); }}>Claim USDC</button>}
+          <button type="button" className="workspace-primary" onClick={() => { setClaimError(""); setAgentRevision(null); setReviewing(true); }}>Claim USDC</button>}
         <button type="button" className="workspace-secondary" disabled={busy} onClick={refreshBalance}>Refresh balance</button>
       </div>
     </div>
@@ -145,9 +148,9 @@ export function VaultBalance({ proof, settlementVersion, onClaim }: {
       <label htmlFor="claim-amount">Amount in test USDC</label>
       <div className="claim-input">
         <input id="claim-amount" value={amount} inputMode="decimal" autoComplete="off" spellCheck={false} required
-          onChange={event => setAmount(event.target.value)} disabled={busy} />
-        <button className="workspace-secondary" type="button" disabled={balance === null || busy}
-          onClick={() => { if (balance !== null) setAmount(formatUnits(balance, 6)); }}>Max</button>
+          onChange={event => setAmount(event.target.value)} disabled={busy} readOnly={agentRevision !== null} />
+        {agentRevision === null && <button className="workspace-secondary" type="button" disabled={balance === null || busy}
+          onClick={() => { if (balance !== null) setAmount(formatUnits(balance, 6)); }}>Max</button>}
       </div>
       <p>To your collector wallet <code>{proof.collector}</code>. 1Shot shows the Base Sepolia gas fee.</p>
       <div className="vault-actions">
@@ -164,5 +167,13 @@ export function VaultBalance({ proof, settlementVersion, onClaim }: {
         : read?.claim?.status === "reverted" ? "Claim failed on-chain." : "JarX couldn’t verify this claim."}</p>
       <a className="treasury-link" href={"https://sepolia.basescan.org/tx/" + hash} target="_blank" rel="noreferrer">View claim receipt ↗</a>
     </div>}
+    <TreasuryAgent owner={proof.collector} canReview={!pending && !reviewing && !busy} onReview={decision=>{
+      setAmount(formatUnits(BigInt(decision.amount),6));
+      setAgentRevision(decision.revision);
+      setClaimError("");
+      refreshBalance();
+      setReviewing(true);
+      requestAnimationFrame(()=>document.getElementById("claim-amount")?.focus());
+    }} />
   </section>;
 }

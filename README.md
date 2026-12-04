@@ -82,6 +82,12 @@ Open **In your fee jar** and select **Check buyer decision**. The buyer values W
 - To buy one qualifying basket, set a separate funded `JARX_BUYER_PRIVATE_KEY` in the ignored environment and add `--execute --max-usdc 25 --max-gas-eth 0.001` to the same command. The buyer uses Base Sepolia, approves the exact amount, rechecks the basket before bidding, and verifies the vault credit and received tokens. Actual L1 fees can change while a transaction is pending.
 - If submission is uncertain, rerun against the same wallet and collector to reconcile the saved hash. A pending or unverified transaction blocks another send. The buyer receives the released assets. Resale execution and cross-chain delivery are future work.
 
+### Base Sepolia treasury agent
+
+Open **Available to claim → Treasury agent → Set payout rule**. Save a minimum vault balance, a maximum amount per claim, and a percentage limit on estimated network costs. Select **Check payout rule**. A qualifying balance offers **Review agent’s claim**, which refreshes the recommendation before opening the owner’s existing 1Shot claim flow. Confirm the exact fee in 1Shot. The estimate covers the Base network cost of the direct vault call. The payout rule is advisory for this path and the owner signs to withdraw to their own wallet.
+
+Run `npm run treasury:watch` alongside the app to check enabled rules approximately every five minutes, or on the next pass after JarX records a payout receipt. The worker needs the workspace database and Base Sepolia RPC. It uses no signing key or model calls. Rule changes clear the previous recommendation. **Pause monitoring** stops future checks by the worker.
+
 ## Contract verification
 
 Install Foundry and the npm dependencies. From this directory run:

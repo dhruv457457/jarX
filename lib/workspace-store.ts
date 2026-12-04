@@ -5,6 +5,7 @@ import type { TreasuryProof } from "./treasury-types";
 import { baseTestId } from "./treasury-types";
 import type { SwapReceipt } from "./swap-types";
 import type { BuyerReview } from "./buyer";
+import type { TreasuryDecision, TreasuryRule } from "./treasury-policy";
 
 const poolSlot = globalThis as typeof globalThis & { jarxPool?: Pool };
 function database() {
@@ -20,6 +21,43 @@ async function workspaceId(owner: Address) {
 }
 const scope = "(SELECT id FROM jarx.workspaces WHERE owner=$1)";
 const scopedJob = `workspace_id=${scope} AND chain_id=84532 AND config_version=1`;
+
+export async function treasuryAgent(owner:Address): Promise<{rule:TreasuryRule|null;decision:TreasuryDecision|null}> {
+  const {rows:[row]} = await database().query(`SELECT revision,enabled,minimum::text,maximum::text,
+    max_cost_bps AS "maxCostBps",decision FROM jarx.treasury_agent WHERE workspace_id=${scope}`,[owner.toLowerCase()]);
+  if (!row) return {rule:null,decision:null};
+  const {decision,...rule} = row;
+  return {rule,decision};
+}
+
+export async function saveTreasuryRule(owner:Address,rule:TreasuryRule) {
+  const params = [owner.toLowerCase(),rule.enabled,rule.minimum,rule.maximum,rule.maxCostBps];
+  const result = rule.revision === 0
+    ? await database().query(`INSERT INTO jarx.treasury_agent (workspace_id,revision,enabled,minimum,maximum,max_cost_bps)
+        VALUES (${scope},1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,params)
+    : await database().query(`UPDATE jarx.treasury_agent SET revision=revision+1,enabled=$2,minimum=$3,maximum=$4,
+        max_cost_bps=$5,decision=NULL WHERE workspace_id=${scope} AND revision=$6`,[...params,rule.revision]);
+  return result.rowCount === 1;
+}
+
+export async function saveTreasuryDecision(owner:Address,decision:TreasuryDecision) {
+  return (await database().query(`UPDATE jarx.treasury_agent SET decision=$2
+    WHERE workspace_id=${scope} AND revision=$3 AND (decision IS NULL OR
+      ((decision->>'block')::bigint,(decision->>'checkedAt')::bigint) <= ($4::bigint,$5::bigint))`,
+    [owner.toLowerCase(),decision,decision.revision,decision.block,decision.checkedAt])).rowCount === 1;
+}
+
+export async function dueTreasuries() {
+  const {rows} = await database().query(`SELECT w.owner,s.proof FROM jarx.treasury_agent a
+    JOIN jarx.workspaces w ON w.id=a.workspace_id JOIN jarx.setup_jobs s ON s.workspace_id=w.id
+    WHERE a.enabled AND s.chain_id=84532 AND s.config_version=1 AND s.proof IS NOT NULL
+      AND (coalesce((a.decision->>'checkedAt')::bigint,0) <= extract(epoch FROM now())-300 OR EXISTS (
+        SELECT 1 FROM jarx.payout_receipts p WHERE p.workspace_id=a.workspace_id
+          AND p.block_number > coalesce((a.decision->>'block')::bigint,0)
+      ))
+    ORDER BY coalesce((a.decision->>'checkedAt')::bigint,0),a.workspace_id LIMIT 25`);
+  return rows as {owner:Address;proof:TreasuryProof}[];
+}
 
 export async function workspaceState(owner: Address) {
   const [sources, jobs] = await Promise.all([

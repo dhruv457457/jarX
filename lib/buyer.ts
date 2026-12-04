@@ -1,11 +1,10 @@
-import { isAddressEqual, parseAbi, type Address } from "viem";
+import { isAddressEqual, type Address } from "viem";
 import { readSettlement } from "./settlement";
 import { baseClient } from "./treasury-chain";
 import { quoteWeth } from "./swap-chain";
 import type { TreasuryProof } from "./treasury-types";
+import { estimateBaseFees } from "./base-cost";
 
-const gasOracle = "0x420000000000000000000000000000000000000F";
-const gasOracleAbi = parseAbi(["function getL1FeeUpperBound(uint256 unsignedTxSize) view returns (uint256)"]);
 export const buyerGas = {approve:90_000n,release:350_000n,resale:350_000n};
 const minimumMargin = 50_000n;
 const quoteLifetime = 90;
@@ -28,10 +27,9 @@ export async function checkBuyer(proof: TreasuryProof, payer?: Address) {
   const snapshot = await readSettlement(proof,payer);
   const client = baseClient();
   const blockNumber = BigInt(snapshot.block);
-  const [block,fees,l1PerTx] = await Promise.all([
+  const [block,[fees,l1PerTx]] = await Promise.all([
     client.getBlock({blockNumber}),
-    client.estimateFeesPerGas().catch(()=>null),
-    client.readContract({address:gasOracle,abi:gasOracleAbi,functionName:"getL1FeeUpperBound",args:[1024n],blockNumber}).catch(()=>null),
+    estimateBaseFees(client,blockNumber),
   ]);
   const checkedAt = Math.floor(Date.now()/1000);
   const expiresAt = Number(block.timestamp)+quoteLifetime;

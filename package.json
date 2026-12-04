@@ -17,7 +17,8 @@
     "test:swap": "tsx tests/uniswap-swap.mts",
     "test:arc-swap": "tsx tests/arc-swap.mts",
     "buyer": "node --env-file=.env.local --import tsx scripts/buyer.mts",
-    "test:buyer": "tsx tests/buyer.mts"
+    "test:buyer": "tsx tests/buyer.mts",
+    "treasury:watch": "node --env-file=.env.local --import tsx scripts/treasury-agent.mts --watch"
   },
   "dependencies": {
     "@1shotapi/ows-provider": "0.10.0",

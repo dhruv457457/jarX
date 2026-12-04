@@ -4,8 +4,9 @@ import {
   TransactionReceiptNotFoundError, type Hex,
 } from "viem";
 import { requestOrigin, sessionOwner } from "../../../../lib/session-request";
-import { recordPayout, workspaceState } from "../../../../lib/workspace-store";
-import { baseClient } from "../../../../lib/treasury-chain";
+import { recordPayout, treasuryAgent, workspaceState } from "../../../../lib/workspace-store";
+import { baseClient, SetupNotice } from "../../../../lib/treasury-chain";
+import { runTreasuryCheck } from "../../../../lib/treasury-agent";
 import { baseTestId, testUsdc, vaultAbi } from "../../../../lib/treasury-types";
 
 function json(body: unknown, status = 200) {
@@ -88,6 +89,17 @@ export async function POST(request: NextRequest) {
       return json({ error: "Enter an amount greater than zero." }, 400);
     }
     const amount = BigInt(body.amount);
+    if (body.agentRevision !== undefined) {
+      const {rule,decision} = await treasuryAgent(owner);
+      if (!rule?.enabled || rule.revision !== body.agentRevision || decision?.state !== "review" ||
+          decision.amount !== body.amount) {
+        return json({error:"The agent’s recommendation changed. Run a new check before signing."},409);
+      }
+      const fresh = await runTreasuryCheck(proof);
+      if (fresh.rule.revision !== body.agentRevision || fresh.decision.state !== "review" || fresh.decision.amount !== body.amount) {
+        return json({error:"The payout no longer meets your rule. Review the latest agent decision."},409);
+      }
+    }
     const client = baseClient();
     const [chainId, collector, asset, balance] = await Promise.all([
       client.getChainId(),
@@ -103,7 +115,8 @@ export async function POST(request: NextRequest) {
       address: proof.vault, abi: vaultAbi, functionName: "withdraw", args: [amount], account: owner,
     });
     return json({ to: proof.vault, data: encodeFunctionData({ abi: vaultAbi, functionName: "withdraw", args: [amount] }) });
-  } catch {
+  } catch (error) {
+    if (error instanceof SetupNotice) return json({error:error.message},409);
     return json({ error: "The claim could not be prepared on Base Sepolia. Check the balance and try again." }, 503);
   }
 }

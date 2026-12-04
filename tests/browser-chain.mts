@@ -6,7 +6,7 @@ import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
 import { artifact, bootstrap } from "../scripts/deploy-base.mjs";
 import { createTreasuryData, testUsdc, vaultAbi } from "../lib/treasury-types";
-import { weth } from "../lib/swap-types";
+import { swapQuoter, weth } from "../lib/swap-types";
 
 export async function browserChain(port:number, directory:string, collector:ReturnType<typeof privateKeyToAccount>) {
   const child = spawn("anvil",["--silent","--host","127.0.0.1","--port",String(port),"--chain-id","84532","--accounts","0",
@@ -27,6 +27,9 @@ export async function browserChain(port:number, directory:string, collector:Retu
     const token=await artifact("TestSettlementAsset");
     await test.setCode({address:testUsdc,bytecode:token.deployedBytecode.object});
     await test.setCode({address:weth,bytecode:token.deployedBytecode.object});
+    // Fixed cost fixtures for the browser flow. Production reads the Base oracle and Uniswap.
+    await test.setCode({address:"0x420000000000000000000000000000000000000F",bytecode:"0x600160005260206000f3"});
+    await test.setCode({address:swapQuoter,bytecode:"0x600160005260806000f3"});
     const registry=await bootstrap({client,account:sponsor,resource:testUsdc,directory,confirmations:1});
     const wallet=createWalletClient({account:collector,chain:baseSepolia,transport});
     const payer=createWalletClient({ account:sponsor, chain:baseSepolia, transport });
