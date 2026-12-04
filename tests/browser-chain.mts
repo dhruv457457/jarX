@@ -61,7 +61,18 @@ export async function browserChain(port:number, directory:string, collector:Retu
       await seedTestUsdc(collector.address,25_000_000n);
       const amountSlot = keccak256(encodeAbiParameters([{ type:"address" }, { type:"uint256" }], [jar, 0n]));
       await test.setStorageAt({address:weth,index:amountSlot,value:toHex(200_000_000_000n,{size:32})});
-    }, async submit(tx:{from:Address;to:Address;data:Hex}){
+    }, async fundBuyer(address:Address) {
+      await seedTestUsdc(address,2_000_000n);
+      await test.setBalance({address,value:parseEther("1")});
+    }, async submit(tx:{from:Address;to:Address;data:Hex}, signer = collector){
+      if (!isAddressEqual(signer.address,collector.address)) {
+        assert.ok(isAddressEqual(tx.from,signer.address));
+        const buyer = createWalletClient({account:signer,chain:baseSepolia,transport});
+        const hash = await buyer.sendTransaction({to:tx.to,data:tx.data});
+        assert.equal((await client.waitForTransactionReceipt({hash})).status,"success");
+        await test.mine({blocks:2});
+        return hash;
+      }
       assert.ok(isAddressEqual(tx.from,collector.address));
       let hash:Hex;
       if (tx.data === createTreasuryData) {
@@ -78,7 +89,8 @@ export async function browserChain(port:number, directory:string, collector:Retu
         }),1_000_000n);
         await test.setBalance({address:collector.address,value:parseEther("1")});
       } else if (isAddressEqual(tx.to,permission) || tx.data.startsWith(toFunctionSelector("approve(address,uint256)")) ||
-                 tx.data.startsWith(toFunctionSelector("release(uint256,address[],address,uint256)"))) {
+                 tx.data.startsWith(toFunctionSelector("release(uint256,address[],address,uint256)")) ||
+                 tx.data.startsWith(toFunctionSelector("setConfig(address,address,uint256,uint256)"))) {
         hash=await wallet.sendTransaction({to:tx.to,data:tx.data});
       } else {
         const { functionName,args } = decodeFunctionData({abi:vaultAbi,data:tx.data});

@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { formatEther, formatUnits, isAddressEqual, isHash, type Hex } from "viem";
+import { formatEther, formatUnits, isAddressEqual, isHash, type Address, type Hex } from "viem";
 import type { TreasuryProof } from "../../lib/treasury-types";
 import { basketCall, basketTerms } from "../../lib/release-types";
 import { useWallet } from "../wallet";
 import { BuyerReview } from "./buyer-review";
+import { BasketPrice } from "./basket-price";
+import Link from "next/link";
 
 type Snapshot = {
   block: string;
@@ -16,6 +18,7 @@ type Snapshot = {
   payout: string | null;
   total: string | null;
   nonce: string | null;
+  maxAssets: string | null;
   balance: string;
   allowance: string;
   claimed: string;
@@ -32,8 +35,8 @@ function savedRelease(key: string) {
   } catch { return null; }
 }
 
-export function JarSettlement({ proof, refresh, onRelease }: {
-  proof: TreasuryProof; refresh: number; onRelease: () => void;
+export function JarSettlement({ proof, refresh, onRelease, buyer }: {
+  proof: TreasuryProof; refresh: number; onRelease: () => void; buyer?: Address;
 }) {
   const [data,setData] = useState<Snapshot | null>(null);
   const [error,setError] = useState("");
@@ -44,7 +47,9 @@ export function JarSettlement({ proof, refresh, onRelease }: {
   const [reviewing,setReviewing] = useState(false);
   const [submitting,setSubmitting] = useState(false);
   const inFlight = useRef(false);
-  const owner = proof.collector;
+  const owner = buyer ?? proof.collector;
+  const endpoint = "/api/workspace/settlement" + (buyer ? "?seller="+proof.collector : "");
+  const query = buyer ? "&" : "?";
   const key = `jarx.release.${proof.chainId}.${owner}.${proof.jar}`;
   const [pending,setPending] = useState(() => savedRelease(key));
   const approvalKey = key+".approval";
@@ -57,7 +62,7 @@ export function JarSettlement({ proof, refresh, onRelease }: {
       setLoading(true);
       setError("");
       try {
-        const response = await fetch("/api/workspace/settlement", {
+        const response = await fetch(endpoint, {
           headers:{"X-JarX-Account":owner}, signal:controller.signal,
         });
         const result = await response.json();
@@ -74,7 +79,7 @@ export function JarSettlement({ proof, refresh, onRelease }: {
     }
     void load();
     return () => controller.abort();
-  }, [owner,refresh,reload]);
+  }, [owner,refresh,reload,endpoint]);
 
   useEffect(() => {
     if (!pending) return;
@@ -82,7 +87,7 @@ export function JarSettlement({ proof, refresh, onRelease }: {
     let timer: ReturnType<typeof setTimeout>;
     async function verify() {
       try {
-        const response = await fetch("/api/workspace/settlement?release="+pending,{
+        const response = await fetch(endpoint+query+"release="+pending,{
           headers:{"X-JarX-Account":owner},signal:controller.signal,
         });
         const result = await response.json();
@@ -93,8 +98,9 @@ export function JarSettlement({ proof, refresh, onRelease }: {
           return;
         }
         setRelease({hash:pending!,message:result.status === "confirmed"
-          ? `${usdc(result.amount)} reached your vault. You can now claim it below.`
-          : "The transaction did not pay your vault. Check its receipt before retrying."});
+          ? buyer ? `Basket payment of ${usdc(result.amount)} confirmed. Check the receipt for the tokens you received.`
+            : `${usdc(result.amount)} reached your vault. You can now claim it below.`
+          : "The transaction did not pay the vault. Check its receipt before retrying."});
         setPending(null);
         setReviewing(false);
         try { localStorage.removeItem(key); } catch { /* The wallet retains the transaction. */ }
@@ -105,7 +111,7 @@ export function JarSettlement({ proof, refresh, onRelease }: {
     }
     void verify();
     return () => { controller.abort(); clearTimeout(timer); };
-  },[pending,owner,key,onRelease]);
+  },[pending,owner,key,onRelease,endpoint,query,buyer]);
 
   useEffect(() => {
     if (!approval) return;
@@ -113,7 +119,7 @@ export function JarSettlement({ proof, refresh, onRelease }: {
     let timer: ReturnType<typeof setTimeout>;
     async function verify() {
       try {
-        const response = await fetch("/api/workspace/settlement?approval="+approval,{
+        const response = await fetch(endpoint+query+"approval="+approval,{
           headers:{"X-JarX-Account":owner},signal:controller.signal,
         });
         const result = await response.json();
@@ -135,7 +141,7 @@ export function JarSettlement({ proof, refresh, onRelease }: {
     }
     void verify();
     return () => { controller.abort(); clearTimeout(timer); };
-  },[approval,approvalKey,owner]);
+  },[approval,approvalKey,owner,endpoint,query]);
 
   async function buy() {
     if (!data || data.total === null || inFlight.current || pending || approval) return;
@@ -151,13 +157,13 @@ export function JarSettlement({ proof, refresh, onRelease }: {
     setError("");
     try {
       const action = BigInt(data.allowance) < BigInt(data.total) ? "approve" : "release";
-      const response = await fetch("/api/workspace/settlement",{
+      const response = await fetch(endpoint,{
         method:"POST",headers:{"Content-Type":"application/json","X-JarX-Account":owner},
         body:JSON.stringify({action,terms:basketTerms(data)}),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
-      const expected = basketCall(proof,action,data);
+      const expected = basketCall({...proof,collector:owner},action,data);
       if (!expected || !isAddressEqual(result.to,expected.to) || result.data !== expected.data) {
         throw new Error("The transaction doesn’t match the terms you reviewed.");
       }
@@ -204,8 +210,9 @@ export function JarSettlement({ proof, refresh, onRelease }: {
   const needsApproval = data?.total != null && BigInt(data.allowance) < BigInt(data.total);
   return <section id="jar-settlement" className="treasury-panel jar-settlement" aria-labelledby="jar-settlement-title">
     <div className="vault-head">
-      <div><h2 id="jar-settlement-title">In your fee jar</h2>
-        <p>Swap fees arrive here. You can withdraw test USDC once a buyer pays it into your payout vault.</p>
+      <div><h2 id="jar-settlement-title">{buyer ? "Buy fee basket" : "In your fee jar"}</h2>
+        <p>{buyer ? "Pay the listed price on Base Sepolia to receive the WETH and USDC in the seller’s basket."
+          : "Offer the Base Sepolia jar’s WETH and USDC for one USDC payment to your vault. Your jar keeps receiving new fees."}</p>
       </div>
       <button type="button" className="workspace-secondary" disabled={loading}
         onClick={()=>setReload(count=>count+1)}>{loading ? "Checking jar…" : "Refresh jar"}</button>
@@ -213,23 +220,30 @@ export function JarSettlement({ proof, refresh, onRelease }: {
     {error && <p role="alert" className="setup-error">{error}</p>}
     {data && !loading && <div className="jar-summary">
       <dl className="treasury-facts">
-        <div><dt>WETH collected in your jar</dt><dd>{formatEther(BigInt(data.weth))} test WETH</dd></div>
-        <div><dt>USDC held in your jar</dt><dd>{usdc(data.usdc)}</dd></div>
+        <div><dt>WETH in the jar</dt><dd>{formatEther(BigInt(data.weth))} test WETH</dd></div>
+        <div><dt>USDC in the jar</dt><dd>{usdc(data.usdc)}</dd></div>
         <div><dt>Estimated jar value if swapped</dt><dd>{data.estimate === null ? "Quote unavailable" : `≈ ${usdc(data.estimate)}`}</dd></div>
       </dl>
       <div>
         <dl className="treasury-facts">
-          <div><dt>Available to claim from your payout vault</dt><dd><a className="treasury-link" href="#vault-balance-title">{usdc(data.vaultBalance)}</a></dd></div>
+          {!buyer && <div><dt>Available to claim from your payout vault</dt><dd><a className="treasury-link" href="#vault-balance-title">{usdc(data.vaultBalance)}</a></dd></div>}
           <div><dt>Basket price for the buyer</dt><dd>{data.total === null ? "Terms need review" : usdc(data.total)}</dd></div>
           <div><dt>Vault receives per release</dt><dd>{data.payout === null ? "Terms need review" : usdc(data.payout)}</dd></div>
         </dl>
         <p>{belowPrice ? "The basket currently costs more than the estimated value of the fees inside it." :
           data.total === null ? "Check the current releaser or payout configuration before relying on these terms." :
-            "Your vault balance updates when a buyer payment confirms."}</p>
+            buyer ? "The listed WETH and USDC balances can change before the sale confirms."
+              : "Your vault balance updates when a buyer payment confirms."}</p>
         <p className="vault-block">Base Sepolia block {data.block}</p>
       </div>
     </div>}
-    <BuyerReview owner={owner} />
+    {!buyer && <><h3>Sell fee basket</h3>
+      <Link className="treasury-link" href={"/workspace?basket="+proof.collector}>Open shareable purchase page →</Link>
+      {data?.nonce != null && data.maxAssets != null && data.payout != null &&
+        <BasketPrice proof={proof} nonce={data.nonce} maxAssets={data.maxAssets} current={data.payout} onConfirmed={onRelease} />}
+      <BuyerReview owner={owner} currentPrice={data?.total ?? null} />
+    </>}
+    {buyer && data?.total != null && !canReview && <p>No WETH or USDC is available in this basket yet.</p>}
     {canReview && !loading && !pending && <div className="treasury-action">
       {!reviewing ? <button type="button" className="workspace-secondary" onClick={()=>{setReviewing(true);setRelease(null);}}>Review basket purchase</button>
         : <>
@@ -246,7 +260,7 @@ export function JarSettlement({ proof, refresh, onRelease }: {
     {release && <p role="status">{release.message} {release.hash &&
       <a className="treasury-link" href={explorer+release.hash} target="_blank" rel="noreferrer">View receipt ↗</a>}
     </p>}
-    {data && <div className="swap-activity payout-activity">
+    {!buyer && data && <div className="swap-activity payout-activity">
       <h3>Payout activity</h3>
       <p>{data.receipts.length === 0 ? "No payout receipts recorded yet." :
         data.claimed === "0" ? "No withdrawals recorded yet." : `Withdrawn · ${usdc(data.claimed)}`}</p>
@@ -255,7 +269,7 @@ export function JarSettlement({ proof, refresh, onRelease }: {
         <a className="treasury-link" href={explorer+receipt.hash} target="_blank" rel="noreferrer">View receipt ↗</a>
       </li>)}</ul>}
     </div>}
-    <details className="contract-details">
+    {!buyer && <details className="contract-details">
       <summary>Check a release receipt</summary>
       <form className="swap-recovery" onSubmit={checkRelease}>
         <label htmlFor="release-receipt">Base Sepolia release transaction hash</label>
@@ -265,6 +279,6 @@ export function JarSettlement({ proof, refresh, onRelease }: {
           <button type="submit" disabled={checking}>{checking ? "Checking receipt…" : "Verify release"}</button>
         </div>
       </form>
-    </details>
+    </details>}
   </section>;
 }

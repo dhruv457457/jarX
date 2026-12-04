@@ -46,7 +46,12 @@ const tls=https.createServer({cert:await readFile("certificates/localhost.pem"),
   const upstream=http.request({hostname:"127.0.0.1",port:appPort,path:req.url,method:req.method,headers:{...req.headers,"x-forwarded-proto":"https"}},reply=>{
     res.writeHead(reply.statusCode ?? 500,reply.headers); reply.pipe(res);
   });
-  upstream.on("error",()=>{res.writeHead(503);res.end()}); req.pipe(upstream);
+  upstream.on("error",()=>{
+    if (!res.headersSent) res.writeHead(503);
+    res.end();
+  });
+  res.on("close",()=>upstream.destroy());
+  req.pipe(upstream);
 });
 const url="https://localhost:"+await listen(tls);
 const databaseUrl=`postgres://postgres:${password}@127.0.0.1:${dbPort}/postgres`;
@@ -74,7 +79,7 @@ try {
     if(method==="eth_accounts") return [account.address];
     if(method==="eth_chainId") return selectedChain;
     if(method==="wallet_switchEthereumChain") {selectedChain=(params[0] as {chainId:string}).chainId;return null;}
-    if(method==="eth_sendTransaction" && evm) return evm.submit(params[0] as Parameters<typeof evm.submit>[0]);
+    if(method==="eth_sendTransaction" && evm) return evm.submit(params[0] as Parameters<typeof evm.submit>[0],account);
     if(method==="personal_sign"){
       assert.equal(selectedChain,"0x14a34");
       challenges.push(String(params[0]));
@@ -267,6 +272,14 @@ try {
   await page.getByRole("button",{name:"Find my jars"}).click();
   await expect(page.getByText("Your Base Sepolia treasury was recovered from its creation receipt.")).toBeVisible();
   await expect(page.locator(".treasury-address")).toHaveText(feeJar);
+  await evm.seedBasket(feeJar as `0x${string}`);
+  await page.getByText("Set basket sale price",{exact:true}).click();
+  await page.getByLabel("USDC paid to your vault per sale").fill("1");
+  await page.getByRole("button",{name:"Review sale price"}).click();
+  await page.getByRole("button",{name:"Confirm price in 1Shot"}).click();
+  await expect(page.getByText("Sale price of 1 test USDC confirmed.")).toBeVisible({timeout:15000});
+  const offer = await page.getByRole("link",{name:/Open shareable purchase page/}).getAttribute("href");
+  assert.ok(offer);
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   await page.getByRole("link",{name:"Add a fee jar"}).click();
@@ -279,7 +292,15 @@ try {
   await page.getByRole("link",{name:"← Your workspace"}).click();
   await expect(page.getByRole("heading",{name:"Choose your treasury"})).toBeVisible();
   assert.equal(await page.getByRole("heading",{name:"Saved addresses"}).count(),0);
-  console.log("PASS wallet retry, workspace isolation, relayed creation, TJAR release receipt, and relayed claims.");
+  await evm.fundBuyer(account.address);
+  await page.goto(url+offer);
+  await expect(page.getByRole("heading",{name:"Buy fee basket"})).toBeVisible();
+  await page.getByRole("button",{name:"Review basket purchase"}).click();
+  await page.getByRole("button",{name:"Approve exact USDC amount"}).click();
+  await expect(page.getByText("USDC approved. Review the current basket before paying.")).toBeVisible({timeout:15000});
+  await page.getByRole("button",{name:"Pay and release in 1Shot"}).click();
+  await expect(page.getByText(/Basket payment of 1 test USDC confirmed/)).toBeVisible({timeout:15000});
+  console.log("PASS wallet retry, workspace isolation, relayed creation, separate buyer sale, TJAR release receipt, and relayed claims.");
 } catch(error) {
   const page=browser?.contexts()[0]?.pages()[0];
   if(page) console.error("Browser stopped at",new URL(page.url()).pathname, (await page.locator("main").innerText({timeout:1500}).catch(()=>"")).slice(0,700));

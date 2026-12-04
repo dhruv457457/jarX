@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import type { Address } from "viem";
 import { CopyAddress } from "./treasury-design";
 import { Treasury } from "./treasury";
 import { useWallet, WalletAction, WalletFeedback } from "../wallet";
+import { BasketOffer } from "./basket-offer";
 
-export function Workspace({ choice }: { choice?: "connect" | "create" }) {
+export function Workspace({ choice,seller }: { choice?: "connect" | "create"; seller?: Address }) {
   const { address, status, disconnect, showWallet } = useWallet();
   return <div className="workspace">
     <a className="skip" href="#treasury-main">Skip to treasury</a>
@@ -23,11 +25,12 @@ export function Workspace({ choice }: { choice?: "connect" | "create" }) {
     </div></header>
     <main id="treasury-main" className="workspace-wrap workspace-content">
       {status !== "ready" || !address ? <>
-        <div className="treasury-title"><h1>Open your workspace</h1>
+        <div className="treasury-title"><h1>{seller ? "Open the fee basket" : "Open your workspace"}</h1>
           <p>Connect your 1Shot wallet to continue.</p></div>
         <WalletAction className="workspace-primary" />
         <WalletFeedback />
-      </> : <Treasury key={address} owner={address} choice={choice} />}
+      </> : seller ? <BasketOffer key={address+seller} seller={seller} buyer={address} />
+        : <Treasury key={address} owner={address} choice={choice} />}
     </main>
   </div>;
 }

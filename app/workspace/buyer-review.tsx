@@ -16,7 +16,7 @@ const reasons: Record<Review["state"],string> = {
 };
 const usdc = (value:string|null) => value === null ? "Unavailable" : formatUnits(BigInt(value),6)+" test USDC";
 
-export function BuyerReview({owner}: {owner:Address}) {
+export function BuyerReview({owner,currentPrice}: {owner:Address;currentPrice:string|null}) {
   const [review,setReview] = useState<Review|null>(null);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
@@ -56,7 +56,8 @@ export function BuyerReview({owner}: {owner:Address}) {
       </button>
     </div>
     {error && <p role="alert" className="setup-error">{error}</p>}
-    {review && <div aria-live="polite">
+    {review && review.total !== currentPrice && <p role="status">The basket price changed. Check for a fresh buyer decision.</p>}
+    {review && review.total === currentPrice && <div aria-live="polite">
       <p>{reasons[review.state]}</p>
       <dl className="treasury-facts">
         <div><dt>Resale estimate after price buffer</dt><dd>{usdc(review.conservativeValue)}</dd></div>

@@ -2,7 +2,15 @@
 
 JarX is for a wallet, swap app or protocol that earns fees in several tokens and wants one treasury payout. The collector picks the destination and sets a delivery budget. JarX follows each fee into its chain’s jar, recognizes the payment from a basket release, and groups those payments until delivery is worth the cost.
 
-**Status.** The shared factory and collector treasury creation work on Base Sepolia. A created treasury can quote a Uniswap v3 test ETH swap that sends a WETH fee into its jar. JarX stores verified swap-fee receipts per collector. [Deployment manifest](./deployments/base-sepolia.json) · [Build plan](./BUILD_PLAN.md)
+**Status.** Treasury creation and fee basket sales work on Base Sepolia. Three swap cards show verified fee receipts and the current balance at the selected fee destination. Base Sepolia and Ethereum Sepolia use Uniswap v3. Arc Testnet uses Uniswap v4. [Deployment manifest](./deployments/base-sepolia.json) · [Build plan](./BUILD_PLAN.md)
+
+## Sell a Base Sepolia fee basket
+
+1. In **Your treasury**, find **Sell fee basket**. Compare the quoted WETH and USDC value with the USDC the buyer would pay. **Check buyer decision** shows whether the configured price clears the project buyer’s cost and margin checks.
+2. Open **Set basket sale price** and approve the price in 1Shot. The price applies as soon as the transaction confirms and persists for later releases. The amount is what your vault receives. The buyer may pay an additional protocol fee and network gas.
+3. Share the URL from **Open shareable purchase page**. A buyer connects their own 1Shot wallet, reviews the basket, approves the exact USDC amount and pays. The receipt shows the basket transfer to the buyer and the USDC credit to the seller’s vault. The jar keeps receiving future fees.
+
+Base swap fees go directly into the created jar. On Ethereum Sepolia and Arc, choose your connected wallet or a saved jar owned by that wallet. The receipt shows the actual recipient. The balance below the form reflects the selected address and can include other deposits. Ethereum Sepolia WETH needs conversion before Circle delivery. Arc USDC remains available on Arc until a separate delivery is executed.
 
 ## How a collector will use JarX
 
