@@ -20,7 +20,7 @@ function savedHash(key: string) {
   }
 }
 
-export function VaultBalance({ proof }: { proof: TreasuryProof }) {
+export function VaultBalance({ proof, settlementVersion }: { proof: TreasuryProof; settlementVersion: number }) {
   const { sendTreasuryTransaction } = useWallet();
   const key = `jarx.claim.${proof.chainId}.${proof.collector}.${proof.vault}`;
   const [hash, setHash] = useState(() => savedHash(key));
@@ -58,7 +58,7 @@ export function VaultBalance({ proof }: { proof: TreasuryProof }) {
       controller.abort();
       clearTimeout(retry);
     };
-  }, [hash, proof.collector, refresh]);
+  }, [hash, proof.collector, refresh, settlementVersion]);
 
   const balance = read && !readError ? BigInt(read.balance) : null;
   const pending = Boolean(hash && (!read?.claim || read.claim.status === "pending"));
@@ -132,7 +132,7 @@ export function VaultBalance({ proof }: { proof: TreasuryProof }) {
         <button type="button" className="workspace-secondary" disabled={busy} onClick={refreshBalance}>Refresh balance</button>
       </div>
     </div>
-    {balance === 0n && <p>USDC becomes available after a buyer pays your vault or test USDC is sent directly to it.</p>}
+    {balance === 0n && <p>Swap fees stay in your jar until a buyer pays your vault. <a className="treasury-link" href="#jar-settlement">View jar and release price</a></p>}
     {reviewing && <form className="claim-form" onSubmit={claim}>
       <label htmlFor="claim-amount">Amount in test USDC</label>
       <div className="claim-input">

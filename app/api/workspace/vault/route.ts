@@ -42,10 +42,10 @@ export async function GET(request: NextRequest) {
       throw error;
     });
     if (!receipt || blockNumber <= receipt.blockNumber) return json({ ...result, claim: { status: "pending" } });
-    if (!receipt.to || !isAddressEqual(receipt.to, proof.vault) || !isAddressEqual(receipt.from, owner)) {
-      return json({ ...result, claim: { status: "unverified" } });
-    }
     if (receipt.status === "reverted") {
+      if (!receipt.to || !isAddressEqual(receipt.to, proof.vault) || !isAddressEqual(receipt.from, owner)) {
+        return json({ ...result, claim: { status: "unverified" } });
+      }
       const tx = await client.getTransaction({ hash: hash as Hex });
       try {
         const { functionName } = decodeFunctionData({ abi: vaultAbi, data: tx.input });
@@ -57,6 +57,8 @@ export async function GET(request: NextRequest) {
 
     const withdrawal = parseEventLogs({ abi: vaultAbi, eventName: "Withdrawn", logs: receipt.logs })
       .find(log => isAddressEqual(log.address, proof.vault));
+    // The verified vault only permits its owner to withdraw and always pays
+    // that owner. The top-level sender may be 1Shot's relayer.
     const transfer = parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs: receipt.logs }).find(log =>
       isAddressEqual(log.address, testUsdc) && isAddressEqual(log.args.from, proof.vault) &&
       isAddressEqual(log.args.to, owner) && log.args.value === withdrawal?.args.amount);

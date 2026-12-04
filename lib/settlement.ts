@@ -1,0 +1,73 @@
+import { erc20Abi, isAddressEqual, parseAbi, parseAbiItem, parseEventLogs, TransactionReceiptNotFoundError, type Hex } from "viem";
+import { baseClient, SetupNotice } from "./treasury-chain";
+import { baseTestId, testUsdc, type TreasuryProof } from "./treasury-types";
+import { weth } from "./swap-types";
+import { quoteWeth } from "./swap-chain";
+
+const jarAbi = parseAbi(["function releaser() view returns (address)"]);
+const releaserAbi = parseAbi([
+  "function TOKEN_JAR() view returns (address)",
+  "function resource() view returns (address)",
+  "function resourceRecipient() view returns (address)",
+  "function releaseCost() view returns (uint256 total,uint256 fee)",
+]);
+const released = parseAbiItem(
+  "event Released(uint256 indexed nonce,address indexed recipient,address indexed resource,address resourceRecipient,uint256 threshold,uint256 fee,address feeRecipient,address[] assets)",
+);
+
+export async function readSettlement(proof: TreasuryProof) {
+  const client = baseClient();
+  const [chain, block] = await Promise.all([client.getChainId(),client.getBlockNumber()]);
+  if (chain !== baseTestId) throw new SetupNotice("The Base Sepolia network is unavailable.");
+  const [wethBalance, usdcBalance, active] = await Promise.all([
+    client.readContract({ address:weth, abi:erc20Abi, functionName:"balanceOf", args:[proof.jar], blockNumber:block }),
+    client.readContract({ address:testUsdc, abi:erc20Abi, functionName:"balanceOf", args:[proof.jar], blockNumber:block }),
+    client.readContract({ address:proof.jar, abi:jarAbi, functionName:"releaser", blockNumber:block }),
+  ]);
+  const [wethQuote, terms] = await Promise.all([
+    wethBalance === 0n ? Promise.resolve(0n) : quoteWeth(client,wethBalance,block).catch(() => null),
+    isAddressEqual(active,proof.releaser) ? Promise.all([
+      client.readContract({ address:active, abi:releaserAbi, functionName:"resource", blockNumber:block }),
+      client.readContract({ address:active, abi:releaserAbi, functionName:"resourceRecipient", blockNumber:block }),
+      client.readContract({ address:active, abi:releaserAbi, functionName:"releaseCost", blockNumber:block }),
+    ]) : null,
+  ]);
+  const verified = terms && isAddressEqual(terms[0],testUsdc) && isAddressEqual(terms[1],proof.vault);
+  return {
+    block:String(block), weth:String(wethBalance), usdc:String(usdcBalance),
+    estimate:wethQuote === null ? null : String(usdcBalance + wethQuote),
+    payout:verified ? String(terms[2][0] - terms[2][1]) : null,
+    total:verified ? String(terms[2][0]) : null,
+  };
+}
+
+export async function verifyRelease(proof: TreasuryProof, hash: Hex) {
+  const client = baseClient();
+  if (await client.getChainId() !== baseTestId) throw new SetupNotice("The Base Sepolia network is unavailable.");
+  const receipt = await client.getTransactionReceipt({hash}).catch(error => {
+    if (error instanceof TransactionReceiptNotFoundError) return null;
+    throw error;
+  });
+  if (!receipt || await client.getBlockNumber({cacheTime:0}) <= receipt.blockNumber) return { status:"pending" } as const;
+  if (receipt.status !== "success" || receipt.blockNumber < BigInt(proof.block)) return { status:"unverified" } as const;
+  const block = await client.getBlock({blockNumber:receipt.blockNumber});
+  if (block.hash !== receipt.blockHash) return { status:"pending" } as const;
+
+  const transfers = parseEventLogs({abi:erc20Abi,eventName:"Transfer",logs:receipt.logs,strict:true});
+  const payouts = parseEventLogs({abi:[released],logs:receipt.logs,strict:true}).filter(log =>
+    isAddressEqual(log.address,proof.releaser) && isAddressEqual(log.args.resource,testUsdc) &&
+    isAddressEqual(log.args.resourceRecipient,proof.vault) && log.args.threshold > 0n);
+  // Require an actual USDC credit for each release. Match in log order so
+  // a single transfer can never be counted against two release events.
+  const credits = transfers.filter(log => isAddressEqual(log.address,testUsdc) && isAddressEqual(log.args.to,proof.vault));
+  let total = 0n;
+  let previous = -1;
+  for (const payout of payouts) {
+    const credit = credits.find(log => log.logIndex > previous && log.logIndex < payout.logIndex &&
+      log.args.value === payout.args.threshold);
+    previous = payout.logIndex;
+    if (credit) total += credit.args.value;
+  }
+  return total > 0n ? { status:"confirmed", amount:String(total), block:String(receipt.blockNumber) } as const
+    : { status:"unverified" } as const;
+}

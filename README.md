@@ -68,6 +68,8 @@ Open **Swap and collect a fee** in a created treasury. Enter 0.0001 to 0.01 Base
 
 **App fee activity** appears after JarX matches the pool swap, the wallet’s USDC transfer and the jar’s WETH transfer in the same receipt. **Find a swap receipt** can recover a transaction hash from 1Shot after an interrupted session. The vault balance changes when the jar’s basket is purchased or when the vault receives test USDC separately. Run `npm run test:swap` to check success and reversion against a local fork of Base Sepolia. [Uniswap v3 Base deployments](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-base-deployments)
 
+**In your fee jar** shows the current WETH and USDC held by the jar, the estimated testnet value of those assets and the buyer’s live release cost before gas. **Check a release receipt** verifies both the upstream release event and the actual USDC credit into the payout vault. A verified release refreshes the claimable balance. A successful 1Shot-relayed claim is verified against the withdrawal event and the transfer from the vault to its collector. [How TJAR releases work](https://developers.uniswap.org/docs/protocols/tjar/guides/search-token-jars)
+
 ## Contract verification
 
 Install Foundry and the npm dependencies. From this directory run:

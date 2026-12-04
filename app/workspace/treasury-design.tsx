@@ -106,7 +106,6 @@ export function CreatedTreasury({ proof, children }: { proof: TreasuryProof; chi
         <h2 id="detail-title">Treasury details</h2>
         <dl className="treasury-facts">
           <div><dt>Network</dt><dd>Base Sepolia</dd></div>
-          <div><dt>Basket release price at setup</dt><dd>{formatUnits(BigInt(proof.threshold), 6)} test USDC</dd></div>
         </dl>
         <a className="treasury-link" href={explorer + "/tx/" + proof.hash} target="_blank" rel="noreferrer">
           View creation receipt ↗

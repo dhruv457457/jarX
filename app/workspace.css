@@ -563,6 +563,22 @@ html:has(.wallet-dialog[open]) {
   border-block-end: 1px solid var(--treasury-rule);
 }
 
+.jar-settlement {
+  margin-block-start: 1.5rem;
+  padding: clamp(1rem, 2vw, 1.5rem);
+  border: 1px solid var(--treasury-rule);
+  border-radius: 12px;
+  background: var(--treasury-raised);
+}
+.jar-settlement .vault-head p { margin-block-start: .35rem; }
+.jar-summary {
+  display: grid;
+  gap: .5rem 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+}
+.jar-summary .treasury-facts { margin-block: .75rem; }
+.jar-summary .vault-block, .jar-settlement [role="status"] { margin-block-start: .45rem; }
+
 @media (max-width: 900px) {
   .swap-workbench { grid-template-columns: minmax(0, 1fr); }
   .treasury-layout { grid-template-columns: minmax(0, 1fr); }

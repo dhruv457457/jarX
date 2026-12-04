@@ -7,6 +7,7 @@ import { createTreasuryData, type Source, type WorkspaceData } from "../../lib/t
 import { CreatedTreasury, SetupReview, TreasuryChoices } from "./treasury-design";
 import { VaultBalance } from "./vault-balance";
 import { TreasurySwap } from "./treasury-swap";
+import { JarSettlement } from "./jar-settlement";
 import { useWallet } from "../wallet";
 
 type Result = WorkspaceData & {
@@ -25,6 +26,8 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
   const [walletOpen, setWalletOpen] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [settlementVersion, setSettlementVersion] = useState(0);
+  const refreshSettlement = useCallback(() => setSettlementVersion(version => version+1), []);
   const pending = useRef(false);
   const version = useRef(0);
   const call = useCallback(async (action?: string, fields: Record<string,unknown> = {}, signal?: AbortSignal) => {
@@ -158,8 +161,9 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
         <label>Public address<input name="address" required pattern="0x[0-9a-fA-F]{40}" placeholder="0x…" autoComplete="off" spellCheck={false} /></label>
         <button className="workspace-primary" disabled={busy}>Check and save address</button></form>{status}</section>{sources}
     </> : proof ? <CreatedTreasury proof={proof}>
-      <VaultBalance key={proof.vault} proof={proof} />
-      <TreasurySwap key={proof.jar} proof={proof} />
+      <VaultBalance key={proof.vault} proof={proof} settlementVersion={settlementVersion} />
+      <JarSettlement proof={proof} refresh={settlementVersion} onRelease={refreshSettlement} />
+      <TreasurySwap key={proof.jar} proof={proof} onFeeConfirmed={refreshSettlement} />
       {sources}
       <Link href="/workspace?setup=connect" className="workspace-secondary treasury-watch-link">Watch an existing address</Link>
     </CreatedTreasury> : choice === "create" ? <SetupReview data={state} busy={busy} walletOpen={walletOpen}

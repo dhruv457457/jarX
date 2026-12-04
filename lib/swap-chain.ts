@@ -10,20 +10,24 @@ const quoterAbi = parseAbi([
 ]);
 type SwapTreasury = Pick<TreasuryProof,"collector" | "jar">;
 
+export async function quoteWeth(client: ReturnType<typeof baseClient>, amount: bigint, blockNumber: bigint) {
+  const quote = await client.simulateContract({
+    address:swapQuoter, abi:quoterAbi, functionName:"quoteExactInputSingle",
+    args:[{ tokenIn:weth, tokenOut:testUsdc, amountIn:amount, fee:poolFee, sqrtPriceLimitX96:0n }],
+    blockNumber,
+  });
+  return quote.result[0];
+}
+
 export async function quoteTreasurySwap(proof: SwapTreasury, amount: bigint) {
   const client = baseClient();
   const [head, chain] = await Promise.all([client.getBlock(), client.getChainId()]);
   if (chain !== baseTestId) throw new SetupNotice("The Base Sepolia swap network is unavailable.");
   const fee = swapFee(amount);
-  const [quote, balance] = await Promise.all([
-    client.simulateContract({
-      address:swapQuoter, abi:quoterAbi, functionName:"quoteExactInputSingle",
-      args:[{ tokenIn:weth, tokenOut:testUsdc, amountIn:amount - fee, fee:poolFee, sqrtPriceLimitX96:0n }],
-      blockNumber:head.number,
-    }),
+  const [output, balance] = await Promise.all([
+    quoteWeth(client,amount - fee,head.number),
     client.getBalance({ address:proof.collector, blockNumber:head.number }),
   ]);
-  const output = quote.result[0];
   const minimum = output * 995n / 1000n;
   if (!minimum) throw new SetupNotice("The pool returned too little test USDC for this amount.");
   const deadline = head.timestamp + 300n;

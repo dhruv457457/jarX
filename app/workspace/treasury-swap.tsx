@@ -24,7 +24,7 @@ function clearPending(key: string, hash: Hex) {
   } catch { /* The receipt stays available in the wallet. */ }
 }
 
-export function TreasurySwap({ proof }: { proof: TreasuryProof }) {
+export function TreasurySwap({ proof, onFeeConfirmed }: { proof: TreasuryProof; onFeeConfirmed: () => void }) {
   const { sendTreasuryTransaction } = useWallet();
   const owner = proof.collector;
   const key = `jarx.swap.${proof.chainId}.${owner}.${proof.jar}`;
@@ -97,6 +97,7 @@ export function TreasurySwap({ proof }: { proof: TreasuryProof }) {
         if (result.status === "confirmed") {
           const fee = formatEther(BigInt(result.evidence.fee));
           setNotice(`Swap confirmed. ${fee} test WETH reached your fee jar.`);
+          onFeeConfirmed();
         } else {
           setNotice("");
           setError(result.status === "reverted" ? "The swap reverted on Base Sepolia." : "This receipt did not match a fee-paying swap for your jar.");
@@ -115,7 +116,7 @@ export function TreasurySwap({ proof }: { proof: TreasuryProof }) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [key, owner, pending, retry]);
+  }, [key, owner, pending, retry, onFeeConfirmed]);
 
   async function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

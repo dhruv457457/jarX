@@ -169,15 +169,25 @@ try {
   await expect(page.getByRole("alert").getByText("Enter 0.0001 to 0.01 test ETH.")).toBeVisible();
   const feeJar = await page.locator(".treasury-address").innerText();
   assert.match(feeJar, /^0x[0-9a-f]{40}$/i);
+  await expect(page.getByRole("heading",{name:"In your fee jar"})).toBeVisible();
+  await expect(page.getByText("The estimated value of these assets is below the buyer’s price before gas.")).toBeVisible();
   await page.getByRole("button",{name:"Copy fee jar address"}).click();
   await expect(page.getByRole("status").getByText("Address copied.")).toBeVisible();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), feeJar);
   await expect(page.locator(".vault-amount")).toHaveText("0 test USDC");
   await page.getByText("Contract addresses", { exact:true }).click();
-  const vault = (await page.locator(".contract-details dd").first().innerText()).trim();
-  assert.match(vault, /^0x[0-9a-f]{40}$/i);
-  await evm.fundVault(vault as `0x${string}`, 25_000_000n);
-  await page.getByRole("button", { name:"Refresh balance" }).click();
+  const releaser = (await page.getByText("Releaser at setup",{exact:true}).locator("xpath=following-sibling::dd[1]").innerText()).trim();
+  assert.match(releaser, /^0x[0-9a-f]{40}$/i);
+  const releaseHash = await evm.buyJar(feeJar as `0x${string}`,releaser as `0x${string}`);
+  await page.getByText("Check a release receipt", { exact:true }).click();
+  const releaseInput = page.getByLabel("Base Sepolia release transaction hash");
+  const creationHref = await page.getByRole("link",{name:/View creation receipt/}).getAttribute("href");
+  await releaseInput.fill(creationHref!.split("/").at(-1)!);
+  await page.getByRole("button",{name:"Verify release"}).click();
+  await expect(page.getByText("This receipt has no verified release payment into your vault.")).toBeVisible();
+  await releaseInput.fill(releaseHash);
+  await page.getByRole("button",{name:"Verify release"}).click();
+  await expect(page.getByText("25 test USDC reached your vault in this release.")).toBeVisible();
   await expect(page.locator(".vault-amount")).toHaveText("25 test USDC");
   await page.getByRole("button", { name:"Claim USDC" }).click();
   await page.getByLabel("Amount in test USDC").fill("10");
@@ -206,7 +216,7 @@ try {
   await page.getByRole("button",{name:"Connect wallet",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Choose your treasury"})).toBeVisible();
   assert.equal(await page.getByRole("heading",{name:"Saved addresses"}).count(),0);
-  console.log("PASS wallet retry, private workspace, saved setup, relayed creation with test USDC and zero collector ETH, claims, receipt reload and wallet isolation.");
+  console.log("PASS wallet retry, workspace isolation, relayed creation, TJAR release receipt, and relayed claims.");
 } catch(error) {
   const page=browser?.contexts()[0]?.pages()[0];
   if(page) console.error("Browser stopped at",new URL(page.url()).pathname, (await page.locator("main").innerText({timeout:1500}).catch(()=>"")).slice(0,700));
