@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAddress, isAddress, isAddressEqual, TransactionNotFoundError, TransactionReceiptNotFoundError, zeroAddress, type Address } from "viem";
+import { getAddress, isAddress, isAddressEqual, parseEventLogs, TransactionNotFoundError, TransactionReceiptNotFoundError, zeroAddress, type Address } from "viem";
 import { inspect } from "../../../lib/inspect";
 import { requestOrigin, sessionOwner } from "../../../lib/session-request";
 import { attach, claim, clearReverted, confirm, recordSubmission, startJob, workspaceState } from "../../../lib/workspace-store";
-import { baseClient, prepareSetup, recoverProof, registry, setupData, SetupNotice, validateRegistry } from "../../../lib/treasury-chain";
+import { baseClient, prepareSetup, recoverProof, registry, setupData, SetupNotice, treasuryCreatedEvent, validateRegistry } from "../../../lib/treasury-chain";
 
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 function access(request: NextRequest) {
@@ -64,10 +64,17 @@ export async function POST(request: NextRequest) {
       // A node may need a moment to observe the wallet broadcast. The on-chain
       // registry also recovers the original receipt when the browser loses this response.
       const tx = await client.getTransaction({ hash: body.hash as `0x${string}` });
-      if (!tx.to || !isAddressEqual(tx.to, factory) || !isAddressEqual(tx.from, owner) || tx.value !== 0n || tx.input !== setupData) {
-        return json({ error: "This transaction does not match your setup." }, 422);
+      const direct = tx.to && isAddressEqual(tx.to, factory) && isAddressEqual(tx.from, owner) && tx.value === 0n && tx.input === setupData;
+      if (!direct) {
+        const receipt = await client.getTransactionReceipt({ hash: tx.hash });
+        // A relayed transaction has a different top-level sender. The trusted
+        // factory emits the collector it actually created the treasury for.
+        const created = receipt.status === "success" &&
+          parseEventLogs({ abi: [treasuryCreatedEvent], logs: receipt.logs, strict: true })
+            .some(log => isAddressEqual(log.address, factory) && isAddressEqual(log.args.collector, owner));
+        if (!created) return json({ error: "This transaction does not match your setup." }, 422);
       }
-      await recordSubmission(owner, body.lease, tx.hash, tx.nonce);
+      await recordSubmission(owner, body.lease, tx.hash, direct ? tx.nonce : null);
       return json(await state(owner));
     }
     const proof = await recoverProof(client, config, owner);
@@ -95,7 +102,9 @@ export async function POST(request: NextRequest) {
     if (!lease) throw new SetupNotice("Another wallet request is open. Check the transaction before retrying.");
     return json({ ...await state(owner), request: { lease, to: factory, data: setupData } });
   } catch (error) {
-    if (error instanceof TransactionNotFoundError) return json({ error: "The wallet broadcast has not reached this node yet. Check setup again." }, 409);
+    if (error instanceof TransactionNotFoundError || error instanceof TransactionReceiptNotFoundError) {
+      return json({ error: "The wallet transaction is awaiting confirmation. Check setup again." }, 409);
+    }
     return failed(error);
   }
 }

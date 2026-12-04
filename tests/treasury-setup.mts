@@ -49,7 +49,9 @@ try {
   const adapter = client as unknown as ReturnType<typeof baseClient>;
   await validateRegistry(adapter,config);
   assert.equal(await recoverProof(adapter,config,collector.address),null);
-  await assert.rejects(prepareSetup(adapter,privateKeyToAccount(generatePrivateKey()).address,config.collectorFactory.address),/test ETH/);
+  const unfunded = privateKeyToAccount(generatePrivateKey()).address;
+  assert.equal(await client.getBalance({ address: unfunded }), 0n);
+  await prepareSetup(adapter,unfunded,config.collectorFactory.address);
   await prepareSetup(adapter,collector.address,config.collectorFactory.address);
   const receipt = await transact(collector,config.collectorFactory.address,setupData);
   await test.mine({blocks:1});

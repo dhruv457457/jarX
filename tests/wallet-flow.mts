@@ -157,7 +157,10 @@ try {
   evm=await browserChain(await port(),manifests,account);
   await page.getByRole("button",{name:"Check availability"}).click();
   await expect(page.getByText("Contracts available. You can now create your treasury with 1Shot.")).toBeVisible();
+  const submission = page.waitForResponse(response => response.url().endsWith("/api/workspace")
+    && response.request().method() === "POST" && response.request().postDataJSON()?.action === "submitted");
   await page.getByRole("button",{name:"Create with 1Shot"}).click();
+  assert.equal((await submission).status(), 200, "Accept the relayed receipt as the wallet's submission");
   await expect(page.getByText("Deployment confirmed", { exact:true })).toBeVisible({timeout:30000});
   const feeJar = await page.locator(".treasury-address").innerText();
   assert.match(feeJar, /^0x[0-9a-f]{40}$/i);
@@ -198,7 +201,7 @@ try {
   await page.getByRole("button",{name:"Connect wallet",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Choose your treasury"})).toBeVisible();
   assert.equal(await page.getByRole("heading",{name:"Saved addresses"}).count(),0);
-  console.log("PASS wallet retry, private workspace, saved setup, local treasury creation, jar copy, claim of 10 and 15 test USDC, receipt reload and wallet isolation.");
+  console.log("PASS wallet retry, private workspace, saved setup, relayed creation with test USDC and zero collector ETH, claims, receipt reload and wallet isolation.");
 } catch(error) {
   const page=browser?.contexts()[0]?.pages()[0];
   if(page) console.error("Browser stopped at",new URL(page.url()).pathname, (await page.locator("main").innerText({timeout:1500}).catch(()=>"")).slice(0,700));

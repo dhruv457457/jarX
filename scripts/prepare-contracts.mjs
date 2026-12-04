@@ -17,4 +17,5 @@ if (execFileSync("git",["rev-parse","HEAD"],{cwd:dir,encoding:"utf8"}).trim() !=
 run("git",["submodule","update","--init","--depth","1","lib/solmate","lib/v4-core","lib/forge-std"]);
 run("git",["diff","--exit-code","HEAD","--","src","foundry.toml","remappings.txt","lib"]);
 run("forge",["build","src/Factory.sol","src/FeeController.sol"]);
-run("forge",["build","contracts/src/CollectorTreasuryFactory.sol","contracts/test/TestSettlementAsset.sol"],root);
+run("forge",["build","contracts/src/CollectorTreasuryFactory.sol","contracts/test/TestSettlementAsset.sol",
+  "contracts/test/TestSponsoredSetup.sol"],root);

@@ -32,7 +32,7 @@ The diagram follows the actual transfer. The buyer pays the release price into t
 | State | Primary action and result |
 | --- | --- |
 | Shared contracts pending | **Save setup**, then **Check availability**. Show the time of the latest check and whether the shared contracts are still pending. Offer **Watch an existing address** from the saved state. |
-| Shared contracts available | **Create with 1Shot**. If the collector needs gas, name Base Sepolia test ETH and show the collector's own funding address. |
+| Shared contracts available | **Create with 1Shot**. Simulate the call and let the wallet quote the Base Sepolia network fee and available payment methods, including Circle test USDC through its relayer. |
 | Wallet open or cancelled | **Confirm in your wallet** while pending. Cancellation returns to the review with the same selections. |
 | Submitted or response interrupted | Show the explorer receipt when a hash exists. **Check deployment status** recovers the original creation before offering a retry. |
 | Creation verified | Open **Your treasury**. The lead action is **Copy fee jar address** with “Use this address as your app’s fee recipient on Base Sepolia.” Put the payout vault and creation receipt under **Treasury details**. |

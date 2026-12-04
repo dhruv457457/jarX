@@ -128,7 +128,7 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
       if (error && typeof error === "object" && "code" in error && error.code === 4001) {
         return { ...await call("cancel",{lease}), notice:"Wallet request cancelled. Your setup is saved." };
       }
-      throw new Error("The wallet didn’t confirm submission. Check deployment status before retrying.");
+      throw new Error("1Shot didn’t confirm submission. Check your available fee balance in 1Shot and check deployment status before retrying.");
     } finally {
       setWalletOpen(false);
     }

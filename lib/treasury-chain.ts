@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createPublicClient, formatEther, getAddress, http, isAddress, keccak256, parseAbi,
+import { createPublicClient, getAddress, http, isAddress, keccak256, parseAbi,
   parseAbiItem, zeroAddress, type Address, type Hex } from "viem";
 import { baseSepolia } from "viem/chains";
 import { baseTestId, releaseAmount, testUsdc, type TreasuryProof } from "./treasury-types";
@@ -16,7 +16,7 @@ const abi = parseAbi([
   "function resource() view returns (address)", "function resourceRecipient() view returns (address)", "function threshold() view returns (uint256)",
   "function TOKEN_JAR() view returns (address)", "function FEE_CONTROLLER() view returns (address)",
 ]);
-const created = parseAbiItem("event TreasuryCreated(address indexed collector,address vault,address jar,address releaser)");
+export const treasuryCreatedEvent = parseAbiItem("event TreasuryCreated(address indexed collector,address vault,address jar,address releaser)");
 export function baseClient() {
   const url = process.env.ALCHEMY_API_KEY ? "https://base-sepolia.g.alchemy.com/v2/" + process.env.ALCHEMY_API_KEY : undefined;
   return createPublicClient({ chain: baseSepolia, transport: http(process.env.BASE_SEPOLIA_RPC_URL ?? url, { retryCount: 1, timeout: 7000 }) });
@@ -55,10 +55,7 @@ export async function validateRegistry(client: Client, registry: Registry) {
 }
 export async function prepareSetup(client: Client, owner: Address, factory: Address) {
   const contract = { address: factory, abi, functionName: "createTreasury" as const, account: owner };
-  const balance = await client.getBalance({ address: owner });
-  if (!balance) throw new SetupNotice("Add Base Sepolia test ETH to your connected wallet to pay for deployment.");
-  const [gas, price] = await Promise.all([client.estimateContractGas(contract), client.getGasPrice()]);
-  if (balance < gas * price) throw new SetupNotice("Your wallet needs approximately " + formatEther(gas * price) + " Base Sepolia ETH for gas.");
+  // Check the factory call. 1Shot quotes the fee for the payment method selected in its wallet.
   await client.simulateContract(contract);
 }
 export async function recoverProof(client: Client, config: Registry, owner: Address): Promise<TreasuryProof | null> {
@@ -70,7 +67,7 @@ export async function recoverProof(client: Client, config: Registry, owner: Addr
     client.readContract({ address, abi, functionName, blockNumber: block });
   const [vault, events] = await Promise.all([
     client.readContract({ address: factory, abi, functionName: "vaultOf", args: [owner], blockNumber: block }),
-    client.getLogs({ address: factory, event: created, args: { collector: owner }, fromBlock: block, toBlock: block, strict: true }),
+    client.getLogs({ address: factory, event: treasuryCreatedEvent, args: { collector: owner }, fromBlock: block, toBlock: block, strict: true }),
   ]);
   const event = events.find(log => log.args.vault === vault && log.args.jar === jar && log.args.releaser === releaser);
   if (!event) throw new SetupNotice("Awaiting a matching treasury creation receipt.");

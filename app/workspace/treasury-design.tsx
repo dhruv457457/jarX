@@ -67,7 +67,7 @@ export function SetupReview({ data, busy, walletOpen, onCreate, onSave, onCheck,
           <div><dt>Settlement asset</dt><dd>Test USDC</dd></div>
           <div><dt>Basket release price</dt><dd>{formatUnits(releaseAmount, 6)} test USDC</dd></div>
         </dl>
-        <p>Buyers pay the release price. Your wallet only pays network gas to create the treasury.</p>
+        <p>Buyers pay the release price. 1Shot shows the network fee and your payment options before you approve.</p>
         <div className="treasury-action">
           {job?.hash ? <>
             <p role="status">Waiting for your deployment receipt.</p>
