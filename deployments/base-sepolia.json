@@ -1,0 +1,25 @@
+{
+  "chainId": 84532,
+  "upstreamRevision": "f7642c685c051badf3056c4d7e9ed4777222e1d9",
+  "deployer": "0x420D8d28098EC5581E2297e7333795E9FF575891",
+  "resource": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+  "threshold": "25000000",
+  "feeController": {
+    "address": "0xA2704C0505CA89BA47fB3089DF5f299D6D5e999d",
+    "codeHash": "0x113d3f3720ae3aa6339c104c4ff8960fd46f4002ff224c8f954a7ef46cec67b0",
+    "block": "67361759",
+    "hash": "0x07c74ed023abdb5566564a83638ee8d0e30bb0f6b1dcc507f736659b0e40091a"
+  },
+  "jarFactory": {
+    "address": "0x15e9F9e5D3C4BCe3025450D82a85C6F03f4C85bf",
+    "codeHash": "0x8374160eaee26aa8d113428f930d3869198d46a4450a780f83d84ff10fe6ef02",
+    "block": "67361769",
+    "hash": "0xa97a347e93f499126ca621374e8830e92ceb00d8547449c15085448832257184"
+  },
+  "collectorFactory": {
+    "address": "0x4CA057DE101C32547778Bf64eA6997A2CE71Eb0B",
+    "codeHash": "0x2b0e9fdace987d7d44691e46b04f2ee2b205b4d208ecd92f371025dae2a12ec8",
+    "block": "67361777",
+    "hash": "0xe775dc1d4092f840030efc3e4b358ac687240e79d085c19aef8b661583bd0bed"
+  }
+}

@@ -2,7 +2,7 @@
 
 JarX is for a wallet, swap app or protocol that earns fees in several tokens and wants one treasury payout. The collector picks the destination and sets a delivery budget. JarX follows each fee into its chain’s jar, recognizes the payment from a basket release, and groups those payments until delivery is worth the cost.
 
-**Status.** The wallet workspace saves watched addresses and treasury setup in PostgreSQL. JarX can create a vault and upstream TJAR pair in one collector transaction. The setup and basket payout have been exercised on a local EVM. Public Base Sepolia deployment is awaiting test ETH. The landing page includes a separate historical Ethereum release. [Build plan and verification](./BUILD_PLAN.md)
+**Status.** The wallet workspace saves watched addresses and treasury setup in PostgreSQL. The shared factory is live on Base Sepolia. JarX can create a vault and upstream TJAR pair in one collector transaction. The individual setup and basket payout have been exercised on a local EVM. The first public collector creation is pending. [Deployment manifest](./deployments/base-sepolia.json) · [Build plan](./BUILD_PLAN.md)
 
 ## How a collector will use JarX
 
@@ -75,7 +75,7 @@ Remove-Item Env:FOUNDRY_PROFILE
 
 The default suite has five tests covering vault ownership, retrying creation, two-token collection, allowance isolation and rejected deposits. The additional pinned-fork test calls the real Base TJAR factory to create a local jar and releaser. A separate buyer pays the release price. The test checks the vault credit, buyer balance and unselected token left in the jar. All six passed on 3 December 2026. The fork uses isolated fixture tokens and makes no public chain writes.
 
-On 4 December 2026, the production build, type check, contract suite, and database tests passed. A Chrome test with a fixture signer verified retrying a failed signature, private workspace access, saving an address, confirming treasury creation on a local EVM, and reopening the saved receipt. Dhruv confirmed that signing in with the live 1Shot wallet opened his workspace. Public Base Sepolia deployment is waiting for test ETH. [1Shot integration notes](./1SHOT_FEEDBACK.md)
+On 4 December 2026, the production build, type check, contract suite, and database tests passed. A Chrome test with a fixture signer verified retrying a failed signature, private workspace access, saving an address, confirming treasury creation on a local EVM, and reopening the saved receipt. Dhruv confirmed that signing in with the live 1Shot wallet opened his workspace. The Base Sepolia shared factory, upstream jar factory and fee controller were deployed and independently checked against their receipts and bytecode hashes. [Deployment manifest](./deployments/base-sepolia.json) · [1Shot integration notes](./1SHOT_FEEDBACK.md)
 
 ## Base Sepolia demo wallet
 
