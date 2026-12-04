@@ -18,7 +18,7 @@ type WalletState = {
   connect: (trigger: HTMLButtonElement) => void;
   disconnect: () => void;
   showWallet: () => void;
-  sendSetup: (to: Address, data: Hex) => Promise<Hex>;
+  sendTreasuryTransaction: (owner: Address, to: Address, data: Hex) => Promise<Hex>;
 };
 const Wallet = createContext<WalletState | null>(null);
 
@@ -373,10 +373,12 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     status, address, message, errorInDialog: Boolean(diagnostic),
     connect: startConnection,
     disconnect: () => reset(),
-    async sendSetup(to, data) {
+    async sendTreasuryTransaction(expectedOwner, to, data) {
       const wallet = proxy.current;
       const owner = activeAccount.current;
-      if (!wallet || !owner || status !== "ready") throw new Error("Reconnect your wallet to authorize setup.");
+      if (!wallet || owner !== expectedOwner || status !== "ready") {
+        throw new Error("Reconnect the treasury’s wallet to authorize the transaction.");
+      }
       if (transactionPending.current) throw new Error("A wallet request is already open.");
       const id = generation.current;
       transactionPending.current = true;
@@ -392,7 +394,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
           throw new Error("Select your connected account on Base Sepolia before signing.");
         }
         const hash = await wallet.ethereum.request({ method: "eth_sendTransaction", params: [{ from: accounts[0], to: EVMAccountAddressSchema.parse(to), data: HexString(data) }] });
-        if (typeof hash !== "string" || !/^0x[\da-f]{64}$/i.test(hash)) throw new Error("The wallet returned no transaction hash. Check setup before retrying.");
+        if (typeof hash !== "string" || !/^0x[\da-f]{64}$/i.test(hash)) throw new Error("The wallet returned no transaction hash. Check its activity before retrying.");
         return hash as Hex;
       } finally {
         transactionPending.current = false;

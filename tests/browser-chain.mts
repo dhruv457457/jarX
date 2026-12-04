@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
-import { createPublicClient, createTestClient, createWalletClient, http, parseEther, type Address, type Hex } from "viem";
+import { createPublicClient, createTestClient, createWalletClient, encodeAbiParameters, erc20Abi, http, keccak256, parseEther, toHex, type Address, type Hex } from "viem";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
 import { artifact, bootstrap } from "../scripts/deploy-base.mjs";
-import { testUsdc } from "../lib/treasury-types";
+import { createTreasuryData, testUsdc } from "../lib/treasury-types";
 
 export async function browserChain(port:number, directory:string, collector:ReturnType<typeof privateKeyToAccount>) {
   const child = spawn("anvil",["--silent","--host","127.0.0.1","--port",String(port),"--chain-id","84532","--accounts","0",
@@ -28,9 +28,16 @@ export async function browserChain(port:number, directory:string, collector:Retu
     await test.setCode({address:testUsdc,bytecode:token.deployedBytecode.object});
     const registry=await bootstrap({client,account:sponsor,resource:testUsdc,directory,confirmations:1});
     const wallet=createWalletClient({account:collector,chain:baseSepolia,transport});
-    return {url, registry, close:()=>child.kill(), async submit(tx:{from:Address;to:Address;data:Hex}){
+    return {url, registry, close:()=>child.kill(), async fundVault(vault:Address, amount:bigint){
+      // Initialize a balance because the copied fixture runtime never ran its constructor.
+      const slot = keccak256(encodeAbiParameters([{ type:"address" }, { type:"uint256" }], [sponsor.address, 0n]));
+      await test.setStorageAt({ address:testUsdc, index:slot, value:toHex(amount, { size:32 }) });
+      const payer = createWalletClient({ account:sponsor, chain:baseSepolia, transport });
+      const hash = await payer.writeContract({ address:testUsdc, abi:erc20Abi, functionName:"transfer", args:[vault, amount] });
+      assert.equal((await client.waitForTransactionReceipt({hash})).status, "success");
+    }, async submit(tx:{from:Address;to:Address;data:Hex}){
       assert.equal(tx.from,collector.address);
-      assert.equal(tx.to,registry.collectorFactory.address);
+      if (tx.data === createTreasuryData) assert.equal(tx.to,registry.collectorFactory.address);
       const hash=await wallet.sendTransaction({to:tx.to,data:tx.data});
       await client.waitForTransactionReceipt({hash});
       await test.mine({blocks:2});
