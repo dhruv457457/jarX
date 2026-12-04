@@ -16,25 +16,27 @@ const reasons: Record<Review["state"],string> = {
 };
 const usdc = (value:string|null) => value === null ? "Unavailable" : formatUnits(BigInt(value),6)+" test USDC";
 
-export function BuyerReview({owner,currentPrice}: {owner:Address;currentPrice:string|null}) {
+export function BuyerReview({owner,currentPrice,refresh}: {owner:Address;currentPrice:string|null;refresh:number}) {
   const [review,setReview] = useState<Review|null>(null);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
-  const submitted = useRef(false);
+  const submitting = useRef(false);
   useEffect(()=>{
     const controller = new AbortController();
     void fetch("/api/workspace/buyer",{headers:{"X-JarX-Account":owner},signal:controller.signal})
       .then(async response=>{
         if (!response.ok) return;
         const result = await response.json();
-        if (!controller.signal.aborted && !submitted.current) setReview(result.review);
+        if (!controller.signal.aborted && !submitting.current) setReview(previous=>
+          previous && (!result.review || result.review.checkedAt < previous.checkedAt) ? previous : result.review);
       })
       .catch(()=>undefined);
     return ()=>controller.abort();
-  },[owner]);
+  },[owner,refresh]);
 
   async function check() {
-    submitted.current = true;
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
@@ -44,7 +46,7 @@ export function BuyerReview({owner,currentPrice}: {owner:Address;currentPrice:st
       setReview(result.review);
     } catch (error) {
       setError(error instanceof Error ? error.message : "Couldn’t check the basket.");
-    } finally { setBusy(false); }
+    } finally { submitting.current = false; setBusy(false); }
   }
 
   return <section className="payout-activity" aria-labelledby="buyer-review-title">

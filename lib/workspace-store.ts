@@ -184,6 +184,25 @@ export async function recentSwaps(owner: Address, chain: number = baseTestId): P
   return rows.map(row => row.evidence as SwapReceipt);
 }
 
+export type DailyFee = { day: number; chain: number; amount: string; count: number };
+
+export async function dailyFees(owner: Address, since: number): Promise<DailyFee[]> {
+  const {rows} = await database().query(`SELECT ((evidence->>'time')::bigint / 86400)::int AS day,
+    chain_id AS chain, sum((evidence->>'fee')::numeric)::text AS amount, count(*)::int AS count
+    FROM jarx.swap_receipts WHERE workspace_id=${scope}
+    AND (evidence->>'time')::bigint >= $2 AND chain_id IN (84532,11155111,5042002)
+    GROUP BY 1,2 ORDER BY 1,2`,[owner.toLowerCase(),since]);
+  return rows;
+}
+
+export async function reserveChatCall(limit: number) {
+  const result = await database().query(`INSERT INTO jarx.chat_model_usage (day,calls)
+    VALUES ((now() AT TIME ZONE 'UTC')::date,1)
+    ON CONFLICT (day) DO UPDATE SET calls=jarx.chat_model_usage.calls + 1
+    WHERE jarx.chat_model_usage.calls < $1`,[limit]);
+  return result.rowCount === 1;
+}
+
 export async function recordSwap(owner: Address, receipt: SwapReceipt, chain: number = baseTestId) {
   await database().query(
     `INSERT INTO jarx.swap_receipts(workspace_id,chain_id,tx_hash,log_index,block_number,block_hash,evidence)

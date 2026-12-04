@@ -1,0 +1,84 @@
+"use client";
+
+import { useState } from "react";
+import { formatEther, formatUnits } from "viem";
+import { swapVenues } from "../../lib/swap-types";
+import type { Operations } from "../../lib/operations";
+
+const date = new Intl.DateTimeFormat("en",{month:"short",day:"numeric",timeZone:"UTC"});
+const dayLabel = (day:number) => date.format(new Date(day*86_400_000));
+
+export function OperationsCharts({operations}:{operations:Operations}) {
+  const [range,setRange] = useState(7);
+  const [chain,setChain] = useState<number>(swapVenues[0].chain);
+  const [selected,setSelected] = useState<number|null>(null);
+  const venue = swapVenues.find(item=>item.chain===chain) ?? swapVenues[0];
+  const end = operations.day;
+  const start = end-range+1;
+  const byDay = new Map(operations.fees.filter(fee=>fee.chain===chain).map(fee=>[fee.day,fee]));
+  const days = Array.from({length:range},(_,i)=>{
+    const day = start+i;
+    const entry = byDay.get(day);
+    return {day,amount:BigInt(entry?.amount ?? "0"),count:entry?.count ?? 0};
+  });
+  const peak = days.reduce((highest,row)=>row.amount>highest ? row.amount : highest,0n);
+  const total = days.reduce((sum,row)=>sum+row.amount,0n);
+  const point = days.find(row=>row.day===selected) ?? [...days].reverse().find(row=>row.count>0) ?? days.at(-1)!;
+  const asset = "test "+venue.wrappedSymbol;
+
+  return <div className="operations-charts">
+    <section className="treasury-panel fee-chart" aria-labelledby="fee-chart-title">
+      <div className="operations-chart-head">
+        <div><h3 id="fee-chart-title">Fees collected</h3><p>Verified swap fees by day · UTC</p></div>
+        <label className="operations-network">Fee network
+          <select value={chain} onChange={event=>{setChain(Number(event.target.value));setSelected(null);}}>
+            {swapVenues.map(item=><option key={item.chain} value={item.chain}>{item.network}</option>)}
+          </select>
+        </label>
+      </div>
+      <div className="operations-chart-head operations-period">
+        <p><strong>{formatEther(total)}</strong> {asset}</p>
+        <div role="group" aria-label="Fee history period">
+          {[7,30].map(days=><button type="button" key={days} aria-pressed={days===range}
+            onClick={()=>{setRange(days);setSelected(null);}}>{days}D</button>)}
+        </div>
+      </div>
+      {peak > 0n ? <>
+        <p className="operations-point" aria-live="polite">{dayLabel(point.day)} · {formatEther(point.amount)} {asset} · {point.count} {point.count === 1 ? "receipt" : "receipts"}</p>
+        <div className="operations-bars" aria-label="Daily fee amounts">
+          {days.map(row=><button key={row.day} type="button" aria-pressed={row.day===point.day}
+            title={dayLabel(row.day)+" · "+formatEther(row.amount)+" "+asset}
+            aria-label={dayLabel(row.day)+", "+formatEther(row.amount)+" "+asset}
+            onClick={()=>setSelected(row.day)}>
+            <span style={{height:Math.max(row.amount>0n ? 3 : 0,Number(row.amount*100n/peak))+"%"}} />
+          </button>)}
+        </div>
+        <div className="operations-axis"><span>{dayLabel(start)}</span><span>{dayLabel(end)}</span></div>
+      </> : <p className="operations-empty">No verified fees in this period on {venue.network}.</p>}
+    </section>
+    <BasketComposition snapshot={operations.snapshot} />
+  </div>;
+}
+
+function BasketComposition({snapshot}:{snapshot:Operations["snapshot"]}) {
+  const weth = BigInt(snapshot?.weth ?? "0");
+  const usdc = BigInt(snapshot?.usdc ?? "0");
+  const estimate = snapshot?.estimate != null ? BigInt(snapshot.estimate) : null;
+  const share = estimate !== null && estimate > 0n ? Number((estimate-usdc)*1000n/estimate)/10 : null;
+  return <section className="treasury-panel composition" aria-labelledby="composition-title">
+    <h3 id="composition-title">Base jar composition</h3>
+    <p>WETH and USDC in the sellable basket</p>
+    <div className="composition-body">
+      {share !== null && <div className="composition-ring" aria-hidden="true"
+        style={{background:`conic-gradient(var(--chart-weth) ${share}%, var(--chart-usdc) 0)`}}>
+        <span><strong>{formatUnits(estimate!,6)}</strong><small>test USDC</small></span>
+      </div>}
+      {snapshot ? <dl className="composition-balances">
+        <div><dt><i className="composition-weth" />WETH</dt><dd>{formatEther(weth)}</dd></div>
+        <div><dt><i className="composition-usdc" />USDC</dt><dd>{formatUnits(usdc,6)}</dd></div>
+      </dl> : <p>Base jar balance unavailable.</p>}
+    </div>
+    {snapshot && <p className="vault-block">{estimate === null ? "WETH price unavailable. Token balances shown." :
+      estimate > 0n ? `Uniswap quote before gas · Base block ${snapshot.block}` : "There are no supported assets to value yet."}</p>}
+  </section>;
+}

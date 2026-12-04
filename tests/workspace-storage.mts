@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
 import { migrate } from "../scripts/migrate.mjs";
-import { claim, attach, workspaceState, startJob, recordSubmission, recordSwap, recentSwaps,
+import { claim, attach, workspaceState, startJob, recordSubmission, recordSwap, recentSwaps, dailyFees, reserveChatCall,
   recordPayout, payoutActivity, latestBuyerReview, saveBuyerReview, withBuyerLock,
   treasuryAgent, saveTreasuryRule, saveTreasuryDecision, deliveryHistory, recordDelivery, deliveryInTransit, withDeliveryOperator } from "../lib/workspace-store";
 import { assessTreasury, parseTreasuryRule } from "../lib/treasury-policy";
@@ -48,6 +48,10 @@ try {
   await recordSwap(a,swap,97);
   assert.deepEqual(await recentSwaps(a,97),[swap]);
   assert.deepEqual(await recentSwaps(a,11155111),[]);
+  await recordSwap(a,{...swap,time:86500,fee:"1234567"},5042002);
+  assert.deepEqual(await dailyFees(a,86400),[{day:1,chain:5042002,amount:"1234567",count:1}]);
+  assert.deepEqual(await dailyFees(b,0),[]);
+  assert.equal((await Promise.all(Array.from({length:6},()=>reserveChatCall(2)))).filter(Boolean).length,2);
   const release = {amount:"25000000",block:"103",blockHash:hash};
   const withdrawal = {amount:"10000000",block:"104",blockHash:hash};
   await recordPayout(a,"release",hash,release);

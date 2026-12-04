@@ -92,6 +92,14 @@ Open **In your fee jar** and select **Check buyer decision**. The buyer values W
 
 ### Base Sepolia treasury agent
 
+`npm run treasury:watch` refreshes basket and payout decisions for enabled workspaces. The separate delivery worker reconciles receipts and executes grants.
+
+**Treasury activity** charts verified fee receipts over 7 or 30 UTC days on each network. The Base jar donut uses the current Uniswap quote for WETH and USDC before gas. It shows raw balances when pricing is unavailable.
+
+**Run treasury checks** refreshes the Base basket buyer and any enabled payout rule, and checks the latest pending delivery receipt. The dashboard links to each agent’s own controls. Existing wallet approval and on-chain permission flows handle execution.
+
+**Ask treasury** opens a drawer with workspace answers and receipt links. It works with zero model calls. To enable optional question classification, set `JARX_LLM_ENABLED=true` and `OPENROUTER_API_KEY` on the server. Only the question with addresses and hashes masked goes to the free router. `JARX_LLM_DAILY_CALL_LIMIT` is global and accepts 1 to 10 calls per UTC day. Run `npm run db:migrate` for the chart index and shared quota table. [OpenRouter free router](https://openrouter.ai/openrouter/free)
+
 Open **Available to claim → Treasury agent → Set payout rule**. Save a minimum vault balance, a maximum amount per claim, and a percentage limit on estimated network costs. Select **Check payout rule**. A qualifying balance offers **Review agent’s claim**, which refreshes the recommendation before opening the owner’s existing 1Shot claim flow. Confirm the exact fee in 1Shot. The estimate covers the Base network cost of the direct vault call. The payout rule is advisory for this path and the owner signs to withdraw to their own wallet.
 
 Run `npm run treasury:watch` alongside the app to check enabled rules approximately every five minutes, or on the next pass after JarX records a payout receipt. The worker needs the workspace database and Base Sepolia RPC. It uses no signing key or model calls. Rule changes clear the previous recommendation. **Pause monitoring** stops future checks by the worker.

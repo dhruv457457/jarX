@@ -15,8 +15,8 @@ const reasons:Record<TreasuryDecision["state"],string> = {
 };
 const endpoint = "/api/workspace/treasury-agent";
 
-export function TreasuryAgent({owner,canReview,onReview}:{
-  owner:Address;canReview:boolean;onReview:(decision:TreasuryDecision)=>void;
+export function TreasuryAgent({owner,refresh,canReview,onReview}:{
+  owner:Address;refresh:number;canReview:boolean;onReview:(decision:TreasuryDecision)=>void;
 }) {
   const [data,setData] = useState<AgentRead|null>(null);
   const [busy,setBusy] = useState(false);
@@ -46,7 +46,7 @@ export function TreasuryAgent({owner,canReview,onReview}:{
     void refresh();
     const timer = setInterval(()=>void refresh(),30_000);
     return ()=>{ controller.abort(); clearInterval(timer); };
-  },[owner]);
+  },[owner,refresh]);
 
   async function run(body:Record<string,unknown>,review=false) {
     if (busy) return;

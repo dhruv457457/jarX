@@ -168,7 +168,7 @@ export function VaultBalance({ proof, settlementVersion, onClaim, onReviewDelive
         : read?.claim?.status === "reverted" ? "Claim failed on-chain." : "JarX couldn’t verify this claim."}</p>
       <a className="treasury-link" href={"https://sepolia.basescan.org/tx/" + hash} target="_blank" rel="noreferrer">View claim receipt ↗</a>
     </div>}
-    <TreasuryAgent owner={proof.collector} canReview={!pending && !reviewing && !busy} onReview={decision=>{
+    <TreasuryAgent owner={proof.collector} refresh={settlementVersion} canReview={!pending && !reviewing && !busy} onReview={decision=>{
       if (decision.delivery) { onReviewDelivery(decision); return; }
       setAmount(formatUnits(BigInt(decision.amount),6));
       setAgentRevision(decision.revision);

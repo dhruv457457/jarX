@@ -241,7 +241,7 @@ export function JarSettlement({ proof, refresh, onRelease, buyer }: {
       <Link className="treasury-link" href={"/workspace?basket="+proof.collector}>Open shareable purchase page →</Link>
       {data?.nonce != null && data.maxAssets != null && data.payout != null &&
         <BasketPrice proof={proof} nonce={data.nonce} maxAssets={data.maxAssets} current={data.payout} onConfirmed={onRelease} />}
-      <BuyerReview owner={owner} currentPrice={data?.total ?? null} />
+      <BuyerReview owner={owner} currentPrice={data?.total ?? null} refresh={refresh} />
     </>}
     {buyer && data?.total != null && !canReview && <p>No WETH or USDC is available in this basket yet.</p>}
     {canReview && !loading && !pending && <div className="treasury-action">

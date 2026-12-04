@@ -32,7 +32,7 @@ function remember(key:string,hash:Hex|null) {
   catch { /* The wallet retains the submitted transaction. */ }
 }
 
-export function TreasuryDelivery({owner,proposal}: {owner:Address;proposal:TreasuryDecision|null}) {
+export function TreasuryDelivery({owner,proposal,historyRefresh}: {owner:Address;proposal:TreasuryDecision|null;historyRefresh:number}) {
   const {sendTreasuryTransaction} = useWallet();
   const key = "jarx.delivery."+owner.toLowerCase();
   const [recipient,setRecipient] = useState(owner as string);
@@ -89,7 +89,7 @@ export function TreasuryDelivery({owner,proposal}: {owner:Address;proposal:Treas
     refresh();
     const interval = setInterval(()=>{if (document.visibilityState === "visible") refresh();},30_000);
     return ()=>{controller.abort();clearInterval(interval);};
-  },[request]);
+  },[request,historyRefresh]);
 
   const storeResult = useCallback((result:{state:DeliveryState;delivery:DeliveryRecord|null},hash:Hex)=>{
     setState(result.state);

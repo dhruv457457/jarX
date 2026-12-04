@@ -9,6 +9,7 @@ import { VaultBalance } from "./vault-balance";
 import { TreasurySwap } from "./treasury-swap";
 import { JarSettlement } from "./jar-settlement";
 import { TreasuryDelivery } from "./delivery";
+import { TreasuryOperations } from "./operations";
 import { useWallet } from "../wallet";
 import { swapVenues } from "../../lib/swap-types";
 import type { TreasuryDecision } from "../../lib/treasury-policy";
@@ -170,6 +171,7 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
         <button className="workspace-primary" disabled={busy}>Check and save address</button></form>{status}</section>{sources}
     </> : proof ? <CreatedTreasury proof={proof}>
       {status}
+      <TreasuryOperations owner={owner} revision={settlementVersion} onChecked={refreshSettlement} />
       <section className="source-workbench" aria-labelledby="source-workbench-title">
         <div className="vault-head"><div><h2 id="source-workbench-title">Swap and collect a fee</h2>
           <p>Choose a test network and review the output and the app fee before you trade.</p></div>
@@ -184,7 +186,7 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
       <JarSettlement proof={proof} refresh={settlementVersion} onRelease={refreshSettlement} />
       <VaultBalance key={proof.vault} proof={proof} settlementVersion={settlementVersion} onClaim={refreshSettlement}
         onReviewDelivery={setDeliveryReview} />
-      <TreasuryDelivery owner={owner} proposal={deliveryReview} />
+      <TreasuryDelivery owner={owner} proposal={deliveryReview} historyRefresh={settlementVersion} />
       {sources}
     </CreatedTreasury> : choice === "create" ? <SetupReview data={state} busy={busy} walletOpen={walletOpen}
       onCreate={()=>void action(create)} onSave={()=>void action(()=>call("start"))}

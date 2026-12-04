@@ -2,6 +2,7 @@ import {parseArgs} from "node:util";
 import {setTimeout as delay} from "node:timers/promises";
 import {getAddress,isAddress} from "viem";
 import {runTreasuryCheck} from "../lib/treasury-agent";
+import {runOperationsChecks} from "../lib/operations";
 import {dueTreasuries,workspaceState} from "../lib/workspace-store";
 
 async function main() {
@@ -20,8 +21,9 @@ async function main() {
       const next = await dueTreasuries();
       for (const {proof,owner} of next) {
         try {
-          const {decision} = await runTreasuryCheck(proof);
-          console.log(owner,decision.state,"at block",decision.block);
+          const unavailable = await runOperationsChecks(proof,false);
+          if (unavailable.length) console.error("Checks unavailable for",owner,unavailable.join(", "));
+          else console.log("Refreshed basket and payout checks for",owner);
         } catch { console.error("Treasury check unavailable for",owner); }
       }
     } catch { console.error("Unable to load treasury rules. Will retry."); }

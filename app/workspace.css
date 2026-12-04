@@ -617,3 +617,141 @@ html:has(.wallet-dialog[open]) {
 .agent-rule-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:.75rem; margin-top:.75rem; }
 .agent-rule-fields label { display:grid; gap:.35rem; }
 .agent-rule-fields input { min-width:0; min-height:44px; padding:.55rem .75rem; border:1px solid var(--treasury-control); border-radius:6px; background:var(--treasury-canvas); color:inherit; }
+
+.treasury-operations {
+  --chart-weth: #a2b8f6;
+  --chart-usdc: #86ccb0;
+  display: grid;
+  gap: 1rem;
+  margin-block: 1.75rem;
+}
+.operations-heading, .operations-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem 1rem;
+  flex-wrap: wrap;
+}
+.operations-heading h2, .operations-heading h3, .operations-chart-head h3 { margin: 0; }
+.operations-heading p, .operations-chart-head p { margin-block: .25rem 0; }
+.operations-charts {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  gap: 1rem;
+}
+.operations-charts > *, .operations-agents { margin: 0; min-width: 0; }
+.operations-network { display: grid; gap: .25rem; color: var(--treasury-secondary); font-size: .82rem; }
+.operations-network select, .operations-chat-send input {
+  min-width: 0;
+  min-height: 42px;
+  border: 1px solid var(--treasury-control);
+  border-radius: 7px;
+  background: var(--treasury-canvas);
+  color: inherit;
+  padding: .5rem .65rem;
+}
+.operations-period { margin-top: 1.15rem; }
+.operations-period > p { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.operations-period strong { color: #edf1ee; font-size: clamp(1.25rem, 3vw, 2rem); letter-spacing: -.04em; }
+.operations-period [role="group"] { display: flex; gap: .3rem; }
+.operations-period [aria-pressed="true"] { border-color: var(--chart-usdc); color: var(--chart-usdc); }
+.operations-point, .operations-axis { font-size: .85rem; font-variant-numeric: tabular-nums; }
+.operations-bars {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: clamp(2px, .6vw, 7px);
+  height: 9.5rem;
+  border-bottom: 1px solid var(--treasury-rule);
+  background: repeating-linear-gradient(0deg, transparent 0 calc(25% - 1px), var(--treasury-rule) calc(25% - 1px) 25%);
+}
+.workspace .operations-bars button {
+  display: flex;
+  align-items: end;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px 4px 0 0;
+  background: transparent;
+}
+.operations-bars button span {
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background: var(--chart-usdc);
+  opacity: .58;
+}
+.operations-bars button[aria-pressed="true"] span, .operations-bars button:hover span { opacity: 1; }
+.operations-axis { display: flex; justify-content: space-between; color: var(--treasury-secondary); margin-top: .4rem; }
+.operations-empty { min-height: 9.5rem; display: grid; align-items: center; }
+.composition-body { display: flex; flex-wrap: wrap; align-items: center; gap: 1.15rem; margin-block: 1.15rem; }
+.composition-ring {
+  flex: 0 0 8.25rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  padding: .75rem;
+  display: grid;
+  place-items: stretch;
+}
+.composition-ring > span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--treasury-raised);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.composition-ring small { color: var(--treasury-secondary); }
+.composition-balances { flex: 1 1 8rem; min-width: 0; margin: 0; font-variant-numeric: tabular-nums; }
+.composition-balances div { display: flex; justify-content: space-between; gap: .5rem; padding: .5rem 0; }
+.composition-balances i { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-inline-end: .45rem; }
+.composition-balances dd { margin: 0; overflow-wrap: anywhere; text-align: right; }
+.composition-weth { background: var(--chart-weth); }
+.composition-usdc { background: var(--chart-usdc); }
+.operations-stages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,13rem),1fr));
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  gap: 1rem;
+}
+.operations-stages li { border-top: 1px solid var(--treasury-rule); padding-top: .75rem; }
+.operations-stages a { font-weight: 650; text-decoration: underline; text-underline-offset: .2em; }
+.operations-stages p { margin: .3rem 0 0; font-size: .875rem; }
+.operations-chat {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(100vw, 29rem);
+  height: 100dvh;
+  max-width: none;
+  max-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-inline-start: 1px solid var(--treasury-rule);
+  background: var(--treasury-canvas);
+  color: inherit;
+}
+.operations-chat::backdrop { background: rgb(0 0 0 / .54); }
+.operations-chat-content { height: 100%; display: grid; grid-template-rows: auto minmax(0,1fr) auto; }
+.operations-chat-content > header, .operations-chat-content > form {
+  padding: 1rem;
+  background: var(--treasury-raised);
+}
+.operations-chat-content > header { display: flex; align-items: start; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--treasury-rule); }
+.operations-chat-content h2, .operations-chat-content p { margin: 0; }
+.operations-chat-content > form { border-top: 1px solid var(--treasury-rule); }
+.operations-chat-history { min-height: 0; overflow-y: auto; padding: 1rem; }
+.operations-prompts { display: flex; flex-wrap: wrap; gap: .5rem; }
+.operations-chat-turn { display: grid; gap: .65rem; margin-bottom: 1rem; }
+.operations-chat-turn .operations-question { margin-left: 2rem; padding: .65rem .75rem; border-radius: 9px; background: var(--treasury-raised); overflow-wrap: anywhere; }
+.operations-answer a { display: inline-block; margin: .35rem .7rem 0 0; }
+.operations-chat-send { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .5rem; margin-top: .5rem; }
+html:has(.operations-chat[open]) { overflow: hidden; }
+@media (max-width: 720px) {
+  .operations-charts { grid-template-columns: minmax(0,1fr); }
+}

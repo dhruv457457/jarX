@@ -185,6 +185,32 @@ try {
   await expect(cards.nth(2)).toContainText("Arc Testnet");
   await expect(cards.nth(2)).toContainText("EURC");
   await expect(cards.first().getByText("Your first confirmed swap fee will appear here.")).toBeVisible();
+  const activity = page.getByRole("region",{name:"Treasury activity"});
+  const charts = activity.getByRole("region",{name:"Fees collected"});
+  await expect(charts.getByText("No verified fees in this period on Base Sepolia.")).toBeVisible();
+  const dailyReceipt = {hash:"0x"+"5".repeat(64),block:"1",blockHash:"0x"+"6".repeat(64),
+    time:Math.floor(Date.now()/1000),index:0,fee:"2000000000000",input:"1000000000000000",output:"200"};
+  const chartDb = new pg.Client({connectionString:databaseUrl});
+  await chartDb.connect();
+  try {
+    await chartDb.query(`INSERT INTO jarx.swap_receipts
+      (workspace_id,chain_id,tx_hash,log_index,block_number,block_hash,evidence)
+      SELECT id,5042002,$2,0,1,$3,$4::jsonb FROM jarx.workspaces WHERE owner=$1`,
+      [account.address.toLowerCase(),dailyReceipt.hash,dailyReceipt.blockHash,JSON.stringify(dailyReceipt)]);
+  } finally { await chartDb.end(); }
+  await activity.getByRole("button",{name:"Run treasury checks"}).click();
+  await expect(activity.getByText("Treasury checks updated.")).toBeVisible();
+  await charts.getByLabel("Fee network").selectOption("5042002");
+  await charts.getByRole("button",{name:"30D"}).click();
+  await expect(charts.getByText(/0\.000002 test USDC · 1 receipt/)).toBeVisible();
+  await activity.getByRole("button",{name:"Ask treasury",exact:true}).click();
+  const chat = page.getByRole("dialog",{name:"Ask treasury"});
+  await chat.getByRole("button",{name:"What can I claim?"}).click();
+  await expect(chat.getByText(/Your Base vault holds 0 test USDC available to claim/)).toBeVisible();
+  await chat.getByLabel("Ask about your treasury").fill("Show my fees");
+  await chat.getByRole("button",{name:"Send"}).click();
+  await expect(chat.getByRole("link",{name:/Arc Testnet latest receipt/})).toHaveAttribute("href",/testnet\.arcscan\.app\/tx\/0x/);
+  await chat.getByRole("button",{name:"Close treasury chat"}).click();
   await cards.first().getByLabel("Pay in test ETH").fill("0");
   await cards.first().getByRole("button",{name:"Get swap quote"}).click();
   await expect(page.getByRole("alert").getByText("Enter 0.0001 to 0.01 test ETH.")).toBeVisible();
