@@ -31,7 +31,7 @@ The diagram follows the actual transfer. The buyer pays the release price into t
 
 | State | Primary action and result |
 | --- | --- |
-| Shared contracts pending | **Save setup**, then **Check availability**. Say “Your setup is saved. JarX is waiting for the Base Sepolia contracts.” |
+| Shared contracts pending | **Save setup**, then **Check availability**. Show the time of the latest check and whether the shared contracts are still pending. Offer **Watch an existing address** from the saved state. |
 | Shared contracts available | **Create with 1Shot**. If the collector needs gas, name Base Sepolia test ETH and show the collector's own funding address. |
 | Wallet open or cancelled | **Confirm in your wallet** while pending. Cancellation returns to the review with the same selections. |
 | Submitted or response interrupted | Show the explorer receipt when a hash exists. **Check deployment status** recovers the original creation before offering a retry. |
@@ -76,22 +76,22 @@ The jar page puts **Agent settings** alongside its network and address. Settings
 
 ## Visual direction
 
-Use aubergine ink and apricot. The small JarX mark carries the identity into the app. Apricot connects the action the collector takes with the line that shows what landed in the vault. Token logos keep their own colors. From the supplied Explore, Pool and Portfolio screens, adopt the generous horizontal spacing, quiet table headings and proximity of controls to their data. JarX gets its own composition around fee collection and payout.
+Use charcoal and JarX gold. A wide particle field follows the three stops from app to jar to vault. Its motion can be paused and it stays still when reduced motion is enabled. Token logos keep their own colors. Use quiet table headings and keep controls close to their data.
 
 | Role | Color | Use |
 | --- | --- | --- |
-| Canvas | `#181418` | Continuous desktop workspace |
-| Raised surface | `#211B20` | Wallet review, selected row and receipt drawer |
-| Main text | `#F8F3EE` | Headings, quantities and token names |
-| Supporting text | `#BFB2B9` | Units, times and network labels |
-| Apricot | `#FFB588` | Primary action, keyboard focus, settled credit line |
-| Dusty orchid | `#D2ACD5` | Secondary chart series and selected assets |
+| Canvas | `#111210` | Continuous desktop workspace |
+| Raised surface | `#1A1C18` | Wallet review, selected row and receipt drawer |
+| Main text | `#F5F5ED` | Headings, quantities and token names |
+| Supporting text | `#B3B7AA` | Units, times and network labels |
+| JarX gold | `#F4CE67` | Primary action, keyboard focus and particle detail |
+| Light olive | `#C6DB9F` | Ready and confirmed states |
 
-Use ink text on apricot buttons. Calculated contrast ratios are 9.8:1 for the button, 15.3:1 for main text and 8.3:1 for supporting text on the raised surface. Use explicit **Pending**, **Confirmed**, or **Needs review** labels and distinguish chart series by marker shape as well as color.
+Use charcoal text on gold buttons. Use explicit **Pending**, **Confirmed**, or **Needs review** labels and distinguish chart series by marker shape as well as color.
 
-**Typography.** Use Instrument Sans locally, weights 400, 500 and 600. Page title 34/40 px, primary amount 44/48, section title 20/26, controls and table rows 15/22, chart labels 13/18. Right-align comparable amounts, use tabular figures, and align units consistently. Reserve IBM Plex Mono at 13 px for addresses and receipt identifiers. A first-time user should encounter a readable account label before a hexadecimal string.
+**Typography.** Use locally hosted DM Sans. Use tabular figures for amounts and reserve IBM Plex Mono for addresses and receipt identifiers. A first-time user should encounter a readable account label before a hexadecimal string.
 
-**Layout.** Horizontal header 64 px high, content capped at 1184 px, 24 px column gaps and 32 px between sections. Setup uses a 7:5 split, operating view 8:4. Use one framed review surface, with the rest of the page on the canvas. Reduce to a single column when the review would become cramped. Keep the header and button labels usable at 200% zoom. The landing page retains its existing art direction.
+**Layout.** Use the full viewport with 16–32 px gutters and a 64 px horizontal header. Setup gives its left column to the fee route and puts the review along the right edge. At narrow widths put the review first. Keep the header and button labels usable at 200% zoom. The landing page retains its existing art direction.
 
 ## Treasury after fees arrive
 

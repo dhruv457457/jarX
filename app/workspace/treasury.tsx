@@ -20,6 +20,7 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
   const { sendTreasuryTransaction } = useWallet();
   const [state, setState] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState("");
   const [walletOpen, setWalletOpen] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -42,11 +43,11 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
     return () => { controller.abort(); version.current++; };
   }, [call]);
 
-  async function action(work: () => Promise<Result>) {
+  async function action(work: () => Promise<Result>, progressLabel = "Working…") {
     if (pending.current) return;
     const current = ++version.current;
     pending.current = true;
-    setBusy(true); setError(""); setMessage("");
+    setBusy(true); setProgress(progressLabel); setError(""); setMessage("");
     try {
       const result = await work();
       if (current === version.current) {
@@ -79,6 +80,26 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
     timer = setTimeout(poll, 2500);
     return () => { controller.abort(); clearTimeout(timer); };
   }, [job?.hash, job?.proof, call]);
+
+  async function checkSetup(): Promise<Result> {
+    const available = await call();
+    const checkedAt = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" }).format(new Date());
+    if (!available.factory) return {
+      ...available,
+      notice: `Checked at ${checkedAt}. The shared Base Sepolia contracts are still pending.`,
+    };
+    if (!state?.factory && !available.job?.hash && !available.job?.proof) return {
+      ...available,
+      notice: "Contracts available. You can now create your treasury with 1Shot.",
+    };
+    const reconciled = await call("reconcile");
+    return {
+      ...reconciled,
+      notice: reconciled.notice ?? (reconciled.job?.hash && !reconciled.job.proof
+        ? `Checked at ${checkedAt}. Waiting for confirmation on Base Sepolia.`
+        : "Setup is ready to review."),
+    };
+  }
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -118,7 +139,7 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
       return { ...await call(), notice:"Wallet transaction " + hash + ". Check deployment status to recover its receipt." };
     }
   }
-  const status = <><p role="status" className="setup-status">{walletOpen ? "" : busy ? "Working…" : message}</p>
+  const status = <><p role="status" className="setup-status">{walletOpen ? "" : busy ? progress : message}</p>
     {error && <p role="alert" className="setup-error">{error}</p>}</>;
   const sources = state?.sources.length ? <section className="workspace-panel sources-list"><h2>Saved addresses</h2>
     {state.sources.map(source => <Link key={[source.kind,source.chain,source.address].join("-")} href={publicLink(source)}>
@@ -141,7 +162,7 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
       <Link href="/workspace?setup=connect" className="workspace-secondary treasury-watch-link">Watch an existing address</Link>
     </CreatedTreasury> : choice === "create" ? <SetupReview data={state} busy={busy} walletOpen={walletOpen}
       onCreate={()=>void action(create)} onSave={()=>void action(()=>call("start"))}
-      onCheck={()=>void action(()=>state.factory ? call("reconcile") : call())}>{status}</SetupReview>
+      onCheck={()=>void action(checkSetup, "Checking Base Sepolia…")}>{status}</SetupReview>
     : <><TreasuryChoices saved={Boolean(job)} />{sources}</>}
   </>;
 }

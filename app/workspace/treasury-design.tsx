@@ -23,8 +23,14 @@ export function CopyAddress({ address, label }: { address: string; label: string
 }
 
 export function FeeRoute() {
-  return <figure className="fee-route">
+  const [paused, setPaused] = useState(false);
+  return <figure className="fee-route" data-paused={paused}>
     <figcaption>Where your fees go</figcaption>
+    <div className="route-field" aria-hidden="true"><span /><span /></div>
+    <button className="route-toggle" type="button" onClick={() => setPaused(value => !value)}>
+      {paused ? "Play motion" : "Pause motion"}
+    </button>
+    <div className="route-path" aria-hidden="true"><span /><span /><span /></div>
     <ol>
       <li><span className="route-mark" aria-hidden="true">↘</span><div><strong>Your app</strong><span>A swap sends its app fee.</span></div></li>
       <li><span className="route-mark" aria-hidden="true">⊞</span><div><strong>Fee jar</strong><span>Holds the tokens your app earns.</span></div></li>
@@ -46,19 +52,22 @@ export function SetupReview({ data, busy, walletOpen, onCreate, onSave, onCheck,
   return <>
     <div className="treasury-title">
       <h1>Create your treasury</h1>
-      <p>Give your app a fee jar and a vault owned by your connected wallet.</p>
+      <p>Your app’s fees go to a jar. Your wallet owns the jar and its payout vault.</p>
     </div>
     <div className="treasury-layout">
       <FeeRoute />
       <section className="treasury-review" aria-labelledby="review-title">
         <h2 id="review-title">Review setup</h2>
+        <div className="setup-availability" data-ready={Boolean(factory)}>
+          <span aria-hidden="true" />{job?.hash ? "Transaction submitted" : factory ? "Ready to create" : job ? "Setup saved" : "Contracts pending"}
+        </div>
         <dl className="treasury-facts">
-          <div><dt>Owner</dt><dd>Your connected wallet</dd></div>
+          <div><dt>Owner</dt><dd>Connected wallet</dd></div>
           <div><dt>Network</dt><dd>Base Sepolia</dd></div>
           <div><dt>Settlement asset</dt><dd>Test USDC</dd></div>
           <div><dt>Basket release price</dt><dd>{formatUnits(releaseAmount, 6)} test USDC</dd></div>
         </dl>
-        <p>Buyers pay the release price when they take tokens from your jar. You pay creation gas in Base Sepolia test ETH.</p>
+        <p>Buyers pay the release price. Your wallet only pays network gas to create the treasury.</p>
         <div className="treasury-action">
           {job?.hash ? <>
             <p role="status">Waiting for your deployment receipt.</p>
@@ -66,8 +75,7 @@ export function SetupReview({ data, busy, walletOpen, onCreate, onSave, onCheck,
           </> : factory ? <button className="workspace-primary" type="button" disabled={busy} onClick={onCreate}>
             {walletOpen ? "Confirm in your wallet" : "Create with 1Shot"}
           </button> : <>
-            <p role="status">{job ? "Setup saved. Waiting for the shared Base Sepolia contracts." :
-              "Save your setup while JarX prepares the shared Base Sepolia contracts."}</p>
+            <p>The shared Base Sepolia contracts are pending. {job ? "You can check again or watch an existing address." : "Save this setup to pick it up later."}</p>
             {!job && <button type="button" className="workspace-primary" disabled={busy} onClick={onSave}>Save setup</button>}
           </>}
           {job && <button type="button" className="workspace-secondary" disabled={busy} onClick={onCheck}>
@@ -75,6 +83,7 @@ export function SetupReview({ data, busy, walletOpen, onCreate, onSave, onCheck,
           </button>}
           {children}
         </div>
+        {!factory && <Link href="/workspace?setup=connect" className="treasury-link setup-watch">Watch an existing address</Link>}
       </section>
     </div>
   </>;
@@ -119,17 +128,19 @@ export function TreasuryChoices({ saved }: { saved: boolean }) {
       <p>Collect your app’s swap fees or track an address you already use.</p>
     </div>
     <div className="treasury-layout">
-      <section className="treasury-intro">
-        <h2>{saved ? "Resume treasury setup" : "Create your treasury"}</h2>
-        <p>A fee jar for your app and a payout vault for your wallet, created together on Base Sepolia.</p>
-        <Link className="workspace-primary" href="/workspace?setup=create">{saved ? "Review saved setup" : "Create a treasury"}</Link>
-        <FeeRoute />
-      </section>
-      <section className="treasury-watch">
-        <h2>Watch an existing address</h2>
-        <p>Look up a treasury’s balance or the owner and releaser of a Uniswap fee jar.</p>
-        <Link className="workspace-secondary" href="/workspace?setup=connect">Connect your treasury</Link>
-      </section>
+      <FeeRoute />
+      <div className="treasury-entry-options">
+        <section className="treasury-review treasury-intro">
+          <h2>{saved ? "Resume treasury setup" : "Create your treasury"}</h2>
+          <p>A fee jar for your app and a payout vault for your wallet, created together on Base Sepolia.</p>
+          <Link className="workspace-primary" href="/workspace?setup=create">{saved ? "Review saved setup" : "Create a treasury"}</Link>
+        </section>
+        <section className="treasury-watch">
+          <h2>Watch an existing address</h2>
+          <p>Look up a treasury’s balance or the owner and releaser of a Uniswap fee jar.</p>
+          <Link className="workspace-secondary" href="/workspace?setup=connect">Connect your treasury</Link>
+        </section>
+      </div>
     </div>
   </>;
 }

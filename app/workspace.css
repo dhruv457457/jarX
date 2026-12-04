@@ -127,25 +127,26 @@ html:has(.wallet-dialog[open]) {
 }
 
 @font-face {
-  font-family: "Instrument Sans";
-  src: url("/fonts/instrument-sans.woff2") format("woff2");
-  font-weight: 400 600;
+  font-family: "DM Sans";
+  src: url("/fonts/dm-sans.woff2") format("woff2");
+  font-weight: 400 700;
   font-display: swap;
 }
 
 .workspace {
-  --treasury-canvas: #181418;
-  --treasury-raised: #211b20;
-  --treasury-text: #f8f3ee;
-  --treasury-secondary: #bfb2b9;
-  --treasury-action: #ffb588;
-  --treasury-orchid: #d2acd5;
-  --treasury-rule: #43353f;
-  --treasury-control: #8b7482;
+  --treasury-canvas: #111210;
+  --treasury-raised: #1a1c18;
+  --treasury-text: #f5f5ed;
+  --treasury-secondary: #b3b7aa;
+  --treasury-action: #f4ce67;
+  --treasury-hover: #ffe393;
+  --treasury-active: #292b21;
+  --treasury-rule: #36392f;
+  --treasury-control: #676b58;
   min-height: 100svh;
   color: var(--treasury-text);
-  background: var(--treasury-canvas);
-  font: 400 .9375rem/1.5 "Instrument Sans", system-ui, sans-serif;
+  background: radial-gradient(ellipse at 9% 28%, #1b1e16 0%, transparent 56%), var(--treasury-canvas);
+  font: 400 1rem/1.5 "DM Sans", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
 }
 
@@ -154,8 +155,8 @@ html:has(.wallet-dialog[open]) {
 }
 
 .workspace-wrap {
-  width: min(1184px, calc(100% - 64px));
-  margin-inline: auto;
+  width: 100%;
+  padding-inline: clamp(1rem, 2vw, 2rem);
 }
 
 .treasury-header {
@@ -180,14 +181,17 @@ html:has(.wallet-dialog[open]) {
 
 .treasury-home:hover { color: var(--treasury-text); }
 
-.workspace-content { padding-block: clamp(2rem, 5vw, 4.5rem) 4rem; }
+.workspace-content { padding-block: 2rem 3rem; }
 
-.treasury-title { margin-block-end: 2.25rem; }
+.treasury-title { margin-block-end: 1.75rem; }
 
 .workspace-content h1 {
   margin: 0;
-  font: 600 clamp(1.8rem, 4vw, 2.125rem)/1.18 "Instrument Sans", system-ui, sans-serif;
-  letter-spacing: -.035em;
+  font-family: inherit;
+  font-size: clamp(2rem, 3.7vw, 3.1rem);
+  font-weight: 650;
+  line-height: 1.12;
+  letter-spacing: -.045em;
   text-wrap: balance;
 }
 
@@ -205,9 +209,11 @@ html:has(.wallet-dialog[open]) {
 .treasury-layout {
   display: grid;
   align-items: start;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  grid-template-columns: minmax(0, 1fr) minmax(21rem, 28rem);
   gap: 1.5rem;
 }
+
+.treasury-entry-options { display: grid; gap: 1rem; }
 
 .treasury-intro, .routing-panel, .treasury-review, .treasury-watch, .workspace-panel {
   padding: clamp(1.1rem, 2.4vw, 1.75rem);
@@ -225,7 +231,9 @@ html:has(.wallet-dialog[open]) {
 }
 
 .treasury-watch {
-  border-block-start: 1px solid var(--treasury-rule);
+  border: 1px solid var(--treasury-rule);
+  border-radius: 14px;
+  background: var(--treasury-canvas);
 }
 
 .workspace button, .workspace .workspace-primary, .workspace .workspace-secondary,
@@ -252,43 +260,140 @@ html:has(.wallet-dialog[open]) {
   color: var(--treasury-raised);
 }
 
-.workspace .workspace-primary:hover { background: #ffc8a7; }
-.workspace .workspace-secondary:hover, .workspace button:not(.workspace-primary):hover { background: #332630; }
+.workspace .workspace-primary:hover { background: var(--treasury-hover); }
+.workspace .workspace-secondary:hover, .workspace button:not(.workspace-primary):hover { background: var(--treasury-active); }
 .workspace button:disabled { opacity: .65; cursor: wait; }
 .treasury-intro > .workspace-primary, .treasury-watch > .workspace-secondary, .treasury-watch-link { margin-block-start: 1rem; }
 
-.fee-route { margin: 0; padding: 1.25rem 0; }
-.treasury-intro .fee-route { margin-block-start: 1.4rem; border-top: 1px solid var(--treasury-rule); padding-block-end: 0; }
-.fee-route figcaption { font-size: 1.125rem; font-weight: 600; }
-.fee-route ol { list-style: none; padding: 0; margin: 1.25rem 0 0; }
-.fee-route li { position: relative; display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); gap: .9rem; }
-.fee-route li + li { margin-block-start: 1.35rem; }
-.fee-route li + li::before {
+.fee-route {
+  position: relative;
+  display: grid;
+  align-content: space-between;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 420px;
+  margin: 0;
+  padding: clamp(1.125rem, 3vw, 2.5rem);
+  border: 1px solid var(--treasury-rule);
+  border-radius: 14px;
+  background: #151712;
+}
+
+.fee-route figcaption { font-size: clamp(1.2rem, 2vw, 1.65rem); font-weight: 650; }
+.route-field { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+.route-field span {
+  position: absolute;
+  inset: -62% -28%;
+  background: radial-gradient(circle, rgb(241 209 111 / 58%) .9px, transparent 1.45px) 0 0 / 13px 13px;
+  mask-image: radial-gradient(ellipse 47% 12% at 54% 52%, #000 18%, transparent 100%);
+  animation: jarx-fee-particles 12s ease-in-out infinite alternate;
+}
+
+.route-field span + span {
+  background-size: 8px 8px;
+  opacity: .58;
+  mask-image: radial-gradient(ellipse 39% 8% at 55% 50%, #000, transparent 100%);
+  animation-direction: alternate-reverse;
+  animation-duration: 16s;
+}
+
+@keyframes jarx-fee-particles {
+  from { transform: translate(-5%, -3%) rotate(-17deg); }
+  to { transform: translate(5%, 4%) rotate(13deg); }
+}
+
+.fee-route[data-paused="true"] .route-field span { animation-play-state: paused; }
+.workspace button.route-toggle {
+  position: absolute;
+  inset-block-start: clamp(1rem, 3vw, 2.5rem);
+  inset-inline-end: clamp(1rem, 3vw, 2.5rem);
+  min-height: 36px;
+  padding: .35rem .65rem;
+  font-size: .8rem;
+  font-weight: 500;
+}
+
+.route-path {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  margin: 4rem 10% 2rem;
+}
+
+.route-path::before {
   content: "";
   position: absolute;
-  inset-inline-start: 1.25rem;
-  top: -1.5rem;
-  height: 1.45rem;
-  border-inline-start: 1px dashed var(--treasury-control);
+  width: 100%;
+  border-top: 1px dashed var(--treasury-control);
 }
 
-.route-mark {
-  align-self: start;
-  display: grid;
-  place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  border: 1px solid var(--treasury-control);
+.route-path span {
+  position: relative;
+  width: clamp(2.35rem, 5vw, 4.5rem);
+  aspect-ratio: 1;
   border-radius: 50%;
-  color: var(--treasury-orchid);
-  background: var(--treasury-canvas);
-  font-size: 1.1rem;
+  border: 1px solid #92804c;
+  background: radial-gradient(circle, #f4ce67 0 1px, #544925 2px 13%, #252316 14% 44%, #a08a4b 45% 47%, #1a1b14 48%);
+  box-shadow: 0 0 25px #f4ce671d;
 }
 
-.fee-route li:last-child .route-mark { color: var(--treasury-action); }
+.route-path span:nth-child(2) { width: clamp(2.65rem, 6vw, 5.6rem); }
+.route-path span:last-child { border-color: var(--treasury-action); }
+
+.fee-route ol {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(.8rem, 2.25vw, 2rem);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.fee-route li { display: flex; align-items: flex-start; gap: .55rem; padding-block-start: .9rem; border-top: 1px solid var(--treasury-rule); }
+.route-mark {
+  display: grid;
+  flex: 0 0 1.75rem;
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 5px;
+  background: #29271a;
+  color: var(--treasury-action);
+}
 .fee-route li strong, .fee-route li div span { display: block; }
-.fee-route li strong { font-weight: 600; }
-.fee-route li div span { color: var(--treasury-secondary); }
+.fee-route li strong { font-weight: 650; }
+.fee-route li div span { color: var(--treasury-secondary); font-size: .875rem; }
+
+.setup-availability {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  width: fit-content;
+  margin-block-start: .8rem;
+  padding: .2rem .6rem;
+  border: 1px solid #655634;
+  border-radius: 5px;
+  background: #302a19;
+  color: var(--treasury-action);
+  font-size: .8125rem;
+}
+.setup-availability span { width: .4rem; height: .4rem; border-radius: 50%; background: currentColor; }
+.setup-availability[data-ready="true"] { background: #262b20; border-color: #5d6c4f; color: #c6db9f; }
+.setup-watch { display: inline-block; margin-block-start: .9rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .route-field span { animation: none; transform: rotate(-12deg); }
+  .workspace button.route-toggle { display: none; }
+}
+@media (max-width: 560px) {
+  .fee-route { min-height: auto; }
+  .fee-route ol { grid-template-columns: minmax(0, 1fr); }
+  .route-path { margin-block: 2.25rem; }
+  .workspace-content { padding-block-start: 1.3rem; }
+}
+@media (max-width: 380px) {
+  .fee-route figcaption { max-width: calc(100% - 6.5rem); }
+}
 
 .treasury-facts { margin-block: 1rem; }
 .treasury-facts > div {
@@ -309,7 +414,7 @@ html:has(.wallet-dialog[open]) {
 .workspace-back:hover { text-decoration: underline; }
 
 .confirmed-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .6rem 1rem; }
-.treasury-confirmed { color: var(--treasury-orchid); font-size: .875rem; font-weight: 600; }
+.treasury-confirmed { color: #c6db9f; font-size: .875rem; font-weight: 600; }
 .treasury-confirmed::before { content: "✓ "; }
 .workspace code { font-family: var(--mono); font-size: .8125rem; overflow-wrap: anywhere; }
 .treasury-address { display: block; margin-block: 1rem; padding: .85rem; background: var(--treasury-raised); border-radius: 6px; }
@@ -405,7 +510,7 @@ html:has(.wallet-dialog[open]) {
   background: var(--treasury-raised);
 }
 .workspace-account .workspace-primary { border-color: var(--treasury-control); background: transparent; color: inherit; }
-.workspace-account .workspace-primary:hover { background: #332630; }
+.workspace-account .workspace-primary:hover { background: var(--treasury-active); }
 .workspace-account > div > span { color: var(--treasury-secondary); }
 
 .sources-list { max-width: none; margin-block-start: 2rem; }
@@ -422,10 +527,10 @@ html:has(.wallet-dialog[open]) {
 .sources-list h2 { margin-block-end: .75rem; }
 .source-read { color: var(--treasury-action); }
 
-@media (max-width: 760px) {
-  .workspace-wrap { width: calc(100% - 32px); }
+@media (max-width: 900px) {
   .treasury-layout { grid-template-columns: minmax(0, 1fr); }
   .treasury-review { order: -1; }
+  .treasury-entry-options { order: -1; }
   .routing-panel + .treasury-review { order: 0; }
   .sources-list > a { grid-template-columns: minmax(0, 1fr); }
 }

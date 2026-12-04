@@ -133,15 +133,30 @@ try {
   await page.getByRole("link",{name:/Create a treasury/}).click();
   await expect(page.getByRole("heading",{name:"Create your treasury", exact:true})).toBeVisible();
   await expect(page.getByText("25 test USDC", { exact:true })).toBeVisible();
+  await page.setViewportSize({ width: 1878, height: 921 });
+  const flow = await page.locator(".fee-route").boundingBox();
+  const review = await page.locator(".treasury-review").boundingBox();
+  assert.ok(flow && flow.x < 45);
+  assert.ok(review && review.x + review.width > 1833);
+  await page.getByRole("button", { name:"Pause motion" }).click();
+  await expect(page.locator(".route-field span").first()).toHaveCSS("animation-play-state", "paused");
+  await page.getByRole("button", { name:"Play motion" }).click();
+  await expect(page.locator(".route-field span").first()).toHaveCSS("animation-play-state", "running");
+  await page.emulateMedia({ reducedMotion:"reduce" });
+  await expect(page.locator(".route-field span").first()).toHaveCSS("animation-name", "none");
+  await page.emulateMedia({ reducedMotion:"no-preference" });
   {
     await page.getByRole("button",{name:"Save setup",exact:true}).click();
     await expect(page.getByText(/Setup saved/)).toBeVisible();
   }
   await page.reload();
   await expect(page.getByRole("heading",{name:"Create your treasury", exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Check availability"}).click();
+  await expect(page.getByRole("status").getByText(/Checked at .* shared Base Sepolia contracts are still pending/)).toBeVisible();
   assert.equal(challenges.length,2);
   evm=await browserChain(await port(),manifests,account);
   await page.getByRole("button",{name:"Check availability"}).click();
+  await expect(page.getByText("Contracts available. You can now create your treasury with 1Shot.")).toBeVisible();
   await page.getByRole("button",{name:"Create with 1Shot"}).click();
   await expect(page.getByText("Deployment confirmed", { exact:true })).toBeVisible({timeout:30000});
   const feeJar = await page.locator(".treasury-address").innerText();
