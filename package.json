@@ -1,0 +1,38 @@
+{
+  "name": "jarx",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "dev:https": "next dev --experimental-https --hostname 127.0.0.1 --port 3443",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "db:migrate": "node --env-file=.env.local scripts/migrate.mjs",
+    "contracts:prepare": "node scripts/prepare-contracts.mjs",
+    "deploy:base": "node --env-file=.env.local scripts/deploy-base.mjs",
+    "test:storage": "tsx tests/workspace-storage.mts",
+    "test:setup": "tsx tests/treasury-setup.mts",
+    "test:wallet": "tsx tests/wallet-flow.mts"
+  },
+  "dependencies": {
+    "@1shotapi/ows-provider": "0.10.0",
+    "@1shotapi/ows-types": "0.19.0",
+    "next": "16.5.0",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "viem": "2.58.8"
+  },
+  "devDependencies": {
+    "@openzeppelin/contracts": "5.4.0",
+    "@playwright/test": "1.65.2",
+    "@types/node": "22.20.7",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "embedded-postgres": "17.12.0-beta.19",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
+  }
+}
