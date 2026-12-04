@@ -175,6 +175,8 @@ try {
   const feeJar = await page.locator(".treasury-address").innerText();
   assert.match(feeJar, /^0x[0-9a-f]{40}$/i);
   await expect(page.getByRole("heading",{name:"In your fee jar"})).toBeVisible();
+  await page.getByRole("button",{name:"Check buyer decision"}).click();
+  await expect(page.getByText("Waiting for the first fee.")).toBeVisible();
   await expect(page.getByRole("heading",{name:"Payout activity"})).toBeVisible();
   await expect(page.getByText("No payout receipts recorded yet.")).toBeVisible();
   await expect(page.getByText("Estimated jar value if swapped")).toBeVisible();

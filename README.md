@@ -74,6 +74,14 @@ The three swap cards use Base Sepolia Uniswap v3, Ethereum Sepolia Uniswap v3 an
 
 The project test wallet ran a public Base Sepolia payout from swap to claim. The release paid 25 test USDC to the vault. A 10 test USDC withdrawal left 15 claimable. [Swap](https://sepolia.basescan.org/tx/0x6b8a82c62fc16b93df26f8f55cde4ff043c7c0e885fa9cc107a08cb8bdad0145) · [Release](https://sepolia.basescan.org/tx/0x460a7f44127fd4338cf11e37b230f3546661ae9881c8eafa2486c1031d755972) · [Claim](https://sepolia.basescan.org/tx/0xfbcc54afb56ec4594fbce77fb5c6a9d3f0f66e37d324704c322faf2235c90cf5)
 
+### Base Sepolia basket buyer
+
+Open **In your fee jar** and select **Check buyer decision**. The buyer values WETH with the existing Uniswap pool and counts USDC held in the jar at face value. It takes 1% off the WETH quote, includes the current release price and protocol fee, and budgets for Base gas, including L1 fees and a possible resale. It waits unless the estimate leaves at least 0.05 test USDC after those costs. Unknown assets stay in the jar. The last check is saved with its block and time.
+
+- Run one read-only check with `npm run buyer -- --owner <collector-wallet>`. Add `--watch` to repeat the check every five minutes and save its result in the workspace.
+- To buy one qualifying basket, set a separate funded `JARX_BUYER_PRIVATE_KEY` in the ignored environment and run `npm run buyer -- --owner <collector-wallet> --execute --max-usdc 25 --max-gas-eth 0.001`. The buyer uses Base Sepolia, approves the exact amount, rechecks the basket before bidding, and verifies the vault credit and received tokens. Actual L1 fees can change while a transaction is pending.
+- If submission is uncertain, rerun against the same wallet and collector to reconcile the saved hash. A pending or unverified transaction blocks another send. The buyer receives the released assets. Resale execution and cross-chain delivery are future work.
+
 ## Contract verification
 
 Install Foundry and the npm dependencies. From this directory run:

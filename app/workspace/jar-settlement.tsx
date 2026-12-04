@@ -5,6 +5,7 @@ import { formatEther, formatUnits, isAddressEqual, isHash, type Hex } from "viem
 import type { TreasuryProof } from "../../lib/treasury-types";
 import { basketCall, basketTerms } from "../../lib/release-types";
 import { useWallet } from "../wallet";
+import { BuyerReview } from "./buyer-review";
 
 type Snapshot = {
   block: string;
@@ -228,6 +229,7 @@ export function JarSettlement({ proof, refresh, onRelease }: {
         <p className="vault-block">Base Sepolia block {data.block}</p>
       </div>
     </div>}
+    <BuyerReview owner={owner} />
     {canReview && !loading && !pending && <div className="treasury-action">
       {!reviewing ? <button type="button" className="workspace-secondary" onClick={()=>{setReviewing(true);setRelease(null);}}>Review basket purchase</button>
         : <>

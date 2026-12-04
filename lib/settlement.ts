@@ -1,4 +1,4 @@
-import { erc20Abi, isAddressEqual, parseAbi, parseAbiItem, parseEventLogs, TransactionReceiptNotFoundError, type Hex } from "viem";
+import { erc20Abi, isAddressEqual, parseAbi, parseAbiItem, parseEventLogs, TransactionReceiptNotFoundError, type Address, type Hex } from "viem";
 import { baseClient, SetupNotice } from "./treasury-chain";
 import { baseTestId, testUsdc, type TreasuryProof } from "./treasury-types";
 import { weth } from "./swap-types";
@@ -10,7 +10,7 @@ const released = parseAbiItem(
   "event Released(uint256 indexed nonce,address indexed recipient,address indexed resource,address resourceRecipient,uint256 threshold,uint256 fee,address feeRecipient,address[] assets)",
 );
 
-export async function readSettlement(proof: TreasuryProof) {
+export async function readSettlement(proof: TreasuryProof, payer = proof.collector) {
   const client = baseClient();
   const [chain, block] = await Promise.all([client.getChainId(),client.getBlockNumber()]);
   if (chain !== baseTestId) throw new SetupNotice("The Base Sepolia network is unavailable.");
@@ -27,11 +27,13 @@ export async function readSettlement(proof: TreasuryProof) {
       client.readContract({ address:active, abi:releaserAbi, functionName:"resourceRecipient", blockNumber:block }),
       client.readContract({ address:active, abi:releaserAbi, functionName:"releaseCost", blockNumber:block }),
       client.readContract({ address:active, abi:releaserAbi, functionName:"nonce", blockNumber:block }),
+      client.readContract({ address:active, abi:releaserAbi, functionName:"TOKEN_JAR", blockNumber:block }),
     ]) : null,
-    client.readContract({ address:testUsdc, abi:erc20Abi, functionName:"balanceOf", args:[proof.collector], blockNumber:block }),
-    client.readContract({ address:testUsdc, abi:erc20Abi, functionName:"allowance", args:[proof.collector,proof.releaser], blockNumber:block }),
+    client.readContract({ address:testUsdc, abi:erc20Abi, functionName:"balanceOf", args:[payer], blockNumber:block }),
+    client.readContract({ address:testUsdc, abi:erc20Abi, functionName:"allowance", args:[payer,proof.releaser], blockNumber:block }),
   ]);
-  const verified = terms && isAddressEqual(terms[0],testUsdc) && isAddressEqual(terms[1],proof.vault);
+  const verified = terms && isAddressEqual(terms[0],testUsdc) && isAddressEqual(terms[1],proof.vault) &&
+    isAddressEqual(terms[4],proof.jar) && terms[2][0] > terms[2][1];
   return {
     block:String(block), weth:String(wethBalance), usdc:String(usdcBalance), vaultBalance:String(vaultBalance),
     estimate:wethQuote === null ? null : String(usdcBalance + wethQuote),
@@ -75,7 +77,9 @@ export async function verifyApproval(proof: TreasuryProof, hash: Hex) {
   return {status:matches ? "confirmed" : "unverified"};
 }
 
-export async function verifyRelease(proof: TreasuryProof, hash: Hex) {
+export async function verifyRelease(proof: TreasuryProof, hash: Hex, expected?: {
+  payer: Address; nonce: bigint; amount: bigint; assets: {address:Address;amount:bigint}[];
+}) {
   const client = baseClient();
   if (await client.getChainId() !== baseTestId) throw new SetupNotice("The Base Sepolia network is unavailable.");
   const receipt = await client.getTransactionReceipt({hash}).catch(error => {
@@ -91,7 +95,13 @@ export async function verifyRelease(proof: TreasuryProof, hash: Hex) {
   const transfers = parseEventLogs({abi:erc20Abi,eventName:"Transfer",logs:receipt.logs,strict:true});
   const payouts = parseEventLogs({abi:[released],logs:receipt.logs,strict:true}).filter(log =>
     isAddressEqual(log.address,proof.releaser) && isAddressEqual(log.args.resource,testUsdc) &&
-    isAddressEqual(log.args.resourceRecipient,proof.vault) && log.args.threshold > 0n);
+    isAddressEqual(log.args.resourceRecipient,proof.vault) && log.args.threshold > 0n &&
+    (!expected || (isAddressEqual(log.args.recipient,expected.payer) && log.args.nonce === expected.nonce &&
+      log.args.threshold === expected.amount && log.args.assets.length === expected.assets.length &&
+      expected.assets.every((asset,index)=>isAddressEqual(asset.address,log.args.assets[index]) &&
+        transfers.some(transfer=>isAddressEqual(transfer.address,asset.address) &&
+          isAddressEqual(transfer.args.from,proof.jar) && isAddressEqual(transfer.args.to,expected.payer) &&
+          transfer.args.value >= asset.amount && transfer.logIndex < log.logIndex)))));
   // Require an actual USDC credit for each release. Match in log order so
   // a single transfer can never be counted against two release events.
   const credits = transfers.filter(log => isAddressEqual(log.address,testUsdc) && isAddressEqual(log.args.to,proof.vault));
@@ -99,7 +109,7 @@ export async function verifyRelease(proof: TreasuryProof, hash: Hex) {
   let previous = -1;
   for (const payout of payouts) {
     const credit = credits.find(log => log.logIndex > previous && log.logIndex < payout.logIndex &&
-      log.args.value === payout.args.threshold);
+      log.args.value === payout.args.threshold && (!expected || isAddressEqual(log.args.from,expected.payer)));
     previous = payout.logIndex;
     if (credit) total += credit.args.value;
   }

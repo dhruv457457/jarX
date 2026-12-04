@@ -4,6 +4,7 @@ import type { Address, Hex } from "viem";
 import type { TreasuryProof } from "./treasury-types";
 import { baseTestId } from "./treasury-types";
 import type { SwapReceipt } from "./swap-types";
+import type { BuyerReview } from "./buyer";
 
 const poolSlot = globalThis as typeof globalThis & { jarxPool?: Pool };
 function database() {
@@ -88,4 +89,53 @@ export async function payoutActivity(owner: Address) {
       FROM jarx.payout_receipts WHERE workspace_id=${scope}`, [owner.toLowerCase()]),
   ]);
   return { receipts:history.rows, claimed:totals.rows[0].claimed as string };
+}
+
+export type BuyerIntent = {
+  kind:"approve" | "release"; hash: Hex; nonce: number;
+  release?: {nonce:string; amount:string; assets:{address:Address;amount:string}[]};
+};
+
+export async function latestBuyerReview(owner: Address): Promise<BuyerReview | null> {
+  const {rows:[row]} = await database().query(`SELECT review FROM jarx.buyer_reviews WHERE workspace_id=${scope}`,[owner.toLowerCase()]);
+  return row?.review ?? null;
+}
+
+export async function saveBuyerReview(owner: Address, review: BuyerReview) {
+  await database().query(`INSERT INTO jarx.buyer_reviews (workspace_id,checked_at,review)
+    VALUES (${scope},$2,$3) ON CONFLICT (workspace_id) DO UPDATE SET checked_at=excluded.checked_at,review=excluded.review
+    WHERE jarx.buyer_reviews.checked_at <= excluded.checked_at`,[owner.toLowerCase(),review.checkedAt,review]);
+}
+
+export async function withBuyerLock<T>(buyer: Address, owner: Address, work: (store: {
+  pending: BuyerIntent | null; save: (intent:BuyerIntent)=>Promise<void>; clear: ()=>Promise<void>;
+})=>Promise<T>) {
+  const connection = await database().connect();
+  const key = buyer.toLowerCase();
+  let locked = false;
+  try {
+    const {rows:[lock]} = await connection.query("SELECT pg_try_advisory_lock(hashtextextended($1,9074)) AS locked",[key]);
+    if (!lock.locked) throw new Error("This buyer is already working.");
+    locked = true;
+    const {rows:[row]} = await connection.query("SELECT owner,intent FROM jarx.buyer_intents WHERE buyer=$1",[key]);
+    if (row && row.owner !== owner.toLowerCase()) {
+      throw new Error("Resume this buyer against its previous collector before starting another basket.");
+    }
+    return await work({
+      pending:row?.intent ?? null,
+      async save(intent) {
+        await connection.query("INSERT INTO jarx.buyer_intents (buyer,owner,intent) VALUES ($1,$2,$3)",[key,owner.toLowerCase(),intent]);
+      },
+      async clear() { await connection.query("DELETE FROM jarx.buyer_intents WHERE buyer=$1",[key]); },
+    });
+  } finally {
+    // Discard the pooled connection if the session lock cannot be released.
+    let unlocked = !locked;
+    try {
+      if (locked) {
+        const {rows:[row]} = await connection.query("SELECT pg_advisory_unlock(hashtextextended($1,9074)) AS unlocked",[key]);
+        unlocked = Boolean(row.unlocked);
+      }
+    } finally { connection.release(!unlocked); }
+  }
 }

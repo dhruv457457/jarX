@@ -7,7 +7,7 @@ import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
 import { migrate } from "../scripts/migrate.mjs";
 import { claim, attach, workspaceState, startJob, recordSubmission, recordSwap, recentSwaps,
-  recordPayout, payoutActivity } from "../lib/workspace-store";
+  recordPayout, payoutActivity, latestBuyerReview, saveBuyerReview, withBuyerLock } from "../lib/workspace-store";
 import { createServer } from "node:net";
 
 const probe = createServer();
@@ -54,6 +54,21 @@ try {
     {kind:"claim",hash,amount:"10000000"},{kind:"release",hash,amount:"25000000"},
   ]});
   assert.deepEqual(await payoutActivity(b),{claimed:"0",receipts:[]});
+  const review = {state:"wait",block:"102",checkedAt:102,estimate:"10000",conservativeValue:"9900",total:"25000000",gasCost:null} as const;
+  await saveBuyerReview(a,review);
+  await saveBuyerReview(a,{...review,checkedAt:101,state:"empty"});
+  assert.deepEqual(await latestBuyerReview(a),review);
+  assert.equal(await latestBuyerReview(b),null);
+  await withBuyerLock(b,a,async store=>{
+    assert.equal(store.pending,null);
+    await assert.rejects(withBuyerLock(b,a,async()=>{}),/already working/);
+    await store.save({kind:"release",hash,nonce:7});
+  });
+  await assert.rejects(withBuyerLock(b,b,async()=>{}),/previous collector/);
+  await withBuyerLock(b,a,async store=>{
+    assert.equal(store.pending?.hash,hash);
+    await store.clear();
+  });
   console.log("PASS migrations twice, wallet isolation, concurrent setup, lease and durable hash");
 } finally {
   await client.end();
