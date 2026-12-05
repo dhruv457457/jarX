@@ -7,6 +7,7 @@ import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
 import { migrate } from "../scripts/migrate.mjs";
 import { claim, attach, workspaceState, startJob, recordSubmission, recordSwap, recentSwaps, dailyFees, reserveChatCall,
+  feeCheckpoint, saveFeeWindow, indexedFees,
   recordPayout, payoutActivity, latestBuyerReview, saveBuyerReview, withBuyerLock,
   treasuryAgent, saveTreasuryRule, saveTreasuryDecision, deliveryHistory, recordDelivery, deliveryInTransit, withDeliveryOperator } from "../lib/workspace-store";
 import { assessTreasury, parseTreasuryRule } from "../lib/treasury-policy";
@@ -101,6 +102,17 @@ try {
   await recordDelivery(a,{...delivery,route:"arc-base"});
   assert.equal((await deliveryHistory(a,hash,"arc-base"))[0].state,delivery.state);
   assert.equal((await deliveryHistory(a,hash,"base-ethereum"))[0].state,"delivered");
+  await saveFeeWindow(a,84532,b,undefined,100n,102n,[
+    {hash,index:0,block:"102",blockHash:hash,token:a,amount:"1"},
+  ]);
+  assert.equal(await feeCheckpoint(a,84532,b),"103");
+  assert.equal((await indexedFees(a)).length,1);
+  await saveFeeWindow(a,84532,b,undefined,100n,103n,[]);
+  assert.equal(await feeCheckpoint(a,84532,b),"103");
+  await saveFeeWindow(a,84532,b,"103",100n,105n,[]);
+  assert.equal(await feeCheckpoint(a,84532,b),"106");
+  assert.deepEqual(await indexedFees(a),[]);
+  assert.equal(await feeCheckpoint(b,84532,b),undefined);
   assert.equal(await saveTreasuryRule(a,{...rule,revision:2,deliveryRecipient:b}),true);
   const deliveryRule = (await treasuryAgent(a)).rule;
   assert.ok(deliveryRule?.deliveryRecipient === b);

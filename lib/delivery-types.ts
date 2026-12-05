@@ -21,6 +21,11 @@ export const deliveryRoutes = {
     sourceToken:arcUsdc,destinationToken:testUsdc,sourceName:"Arc Testnet",destinationName:"Base Sepolia",
     sourceExplorer:arcVenue.explorer+"/tx/",destinationExplorer:"https://sepolia.basescan.org/tx/",
   },
+  "ethereum-base": {
+    sourceChain:sepoliaId,destinationChain:baseTestId,sourceDomain:sepoliaDomain,destinationDomain:baseDomain,
+    sourceToken:sepoliaUsdc,destinationToken:testUsdc,sourceName:"Ethereum Sepolia",destinationName:"Base Sepolia",
+    sourceExplorer:"https://sepolia.etherscan.io/tx/",destinationExplorer:"https://sepolia.basescan.org/tx/",
+  },
 } as const;
 export type DeliveryRoute = keyof typeof deliveryRoutes;
 

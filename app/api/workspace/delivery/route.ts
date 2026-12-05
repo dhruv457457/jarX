@@ -16,7 +16,7 @@ function ownerFor(request:NextRequest) {
 }
 function routeFor(request:NextRequest) {
   const route = request.nextUrl.searchParams.get("route") ?? "base-ethereum";
-  return route === "base-ethereum" || route === "arc-base" ? route : null;
+  return route === "base-ethereum" || route === "arc-base" || route === "ethereum-base" ? route : null;
 }
 
 export async function GET(request:NextRequest) {
@@ -35,6 +35,7 @@ export async function POST(request:NextRequest) {
   const route = routeFor(request);
   if (!route) return json({error:"Choose a supported delivery route."},400);
   const config = deliveryRoutes[route];
+  const intoVault = route !== "base-ethereum";
   const body = await request.json().catch(()=>null);
   try {
     const {job} = await workspaceState(owner);
@@ -43,7 +44,7 @@ export async function POST(request:NextRequest) {
       if (!isHash(body.sourceHash ?? "") || (body.destinationHash != null && !isHash(body.destinationHash))) {
         return json({error:"Enter a valid transaction hash."},400);
       }
-      const {result,delivery} = await refreshDelivery(owner,body.sourceHash,body.destinationHash,route,route==="arc-base" ? job.proof.vault : undefined);
+      const {result,delivery} = await refreshDelivery(owner,body.sourceHash,body.destinationHash,route,intoVault ? job.proof.vault : undefined);
       if (!result) {
         if (body.action === "mint") return json({error:"This delivery is already confirmed."},409);
         return json({state:delivery.state,delivery});
@@ -71,8 +72,8 @@ export async function POST(request:NextRequest) {
     const recipient = getAddress(body.recipient);
     const amount = BigInt(body.amount);
     const arc = route === "arc-base";
-    const feeLimitBps = arc ? body.feeLimitBps : null;
-    if (arc && (!isAddressEqual(recipient,job.proof.vault) || body.revision != null ||
+    const feeLimitBps = intoVault ? body.feeLimitBps : null;
+    if (intoVault && (!isAddressEqual(recipient,job.proof.vault) || body.revision != null ||
         !Number.isInteger(feeLimitBps) || feeLimitBps < 1 || feeLimitBps > 10_000)) {
       return json({error:"Choose your Base vault and a Circle fee limit from 0.01% to 100%."},400);
     }
@@ -82,7 +83,7 @@ export async function POST(request:NextRequest) {
       return json({error:"The delivery rule or amount changed. Check the agent’s rule again before signing."},409);
     }
     const quote = checked?.delivery?.quote ?? await getDeliveryQuote(owner,amount,route);
-    if (BigInt(quote.maxFee) >= amount && (!arc || body.action !== "quote")) {
+    if (BigInt(quote.maxFee) >= amount && (!intoVault || body.action !== "quote")) {
       return json({error:"Enter an amount above the quoted delivery fee."},409);
     }
     if (body.action === "quote") {
@@ -95,7 +96,7 @@ export async function POST(request:NextRequest) {
     if (typeof body.maxFee !== "string" || !/^\d{1,18}$/.test(body.maxFee) ||
         BigInt(body.maxFee) >= amount || BigInt(body.maxFee) < BigInt(quote.estimatedFee) ||
         (checked && BigInt(body.maxFee) > BigInt(quote.maxFee)) ||
-        (arc && (BigInt(body.maxFee) > BigInt(quote.maxFee) || BigInt(body.maxFee)*10_000n>amount*BigInt(feeLimitBps)))) {
+        (intoVault && (BigInt(body.maxFee) > BigInt(quote.maxFee) || BigInt(body.maxFee)*10_000n>amount*BigInt(feeLimitBps)))) {
       return json({error:"The forward fee changed. Get a fresh quote before signing."},409);
     }
     if (body.action === "burn" && BigInt(quote.allowance) < amount) return json({error:"Confirm the USDC approval first."},409);

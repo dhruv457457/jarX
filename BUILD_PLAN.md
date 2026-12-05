@@ -85,7 +85,7 @@ For the first bridge, check Circle’s current testnet contract addresses and fe
 
 Base Sepolia (84532) and Ethereum Sepolia (11155111) use Uniswap v3. Arc Testnet (5042002) uses Uniswap v4. Each card shows the destination’s current fee-token balance, separately from its recorded swap fees. The receipt identifies the wallet or jar that received each fee. A collector can set the Base Sepolia basket price in 1Shot and share the purchase page with a separate buyer.
 
-The Arc card collects USDC locally. The owner can quote delivery from their Arc wallet to the Base vault, cap the Circle fee, and track both receipts. The approval and burn passed a public-state simulation. Live submission in 1Shot still depends on the Arc relayer RPC fix. Ethereum Sepolia collects WETH locally and requires on-chain conversion before Circle delivery. [Network evidence](./README.md#which-testnet-pools-can-we-reuse) · [Circle support](https://developers.circle.com/cctp/concepts/supported-chains-and-domains)
+The Arc card collects USDC locally. The owner can quote delivery from their Arc wallet to the Base vault, cap the Circle fee, and track both receipts. The approval and burn passed a public-state simulation. Live submission in 1Shot still depends on the Arc relayer RPC fix. The Ethereum route converts wallet WETH to USDC, checks route costs and fills verified proceeds into the Base vault delivery. The conversion and burn passed on a public-state fork. Both incoming routes still need live wallet approval and a confirmed Base vault mint. [Network evidence](./README.md#which-testnet-pools-can-we-reuse) · [Circle support](https://developers.circle.com/cctp/concepts/supported-chains-and-domains)
 
 ### 8 · Dashboard, reports and release checks
 

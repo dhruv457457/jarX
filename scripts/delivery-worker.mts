@@ -15,8 +15,8 @@ const minimum = (values:bigint[])=>values.reduce((a,b)=>a<b?a:b);
 async function refreshReceipts() {
   for (const {owner,sourceHash,route} of await deliveryPendingRows()) {
     try {
-      const vault = route==="arc-base" ? (await workspaceState(owner)).job?.proof?.vault : undefined;
-      if (route==="arc-base" && !vault) continue;
+      const vault = route!=="base-ethereum" ? (await workspaceState(owner)).job?.proof?.vault : undefined;
+      if (route!=="base-ethereum" && !vault) continue;
       await refreshDelivery(owner,sourceHash,undefined,route,vault);
     }
     catch { console.error("Delivery receipt check deferred",sourceHash); }

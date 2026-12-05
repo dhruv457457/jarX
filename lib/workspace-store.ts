@@ -151,6 +151,57 @@ export async function workspaceState(owner: Address) {
   ]);
   return { sources: sources.rows, job: jobs.rows[0] ?? null };
 }
+
+export async function feeWorkspaces() {
+  const {rows} = await database().query(`SELECT w.owner,j.proof FROM jarx.setup_jobs j
+    JOIN jarx.workspaces w ON w.id=j.workspace_id
+    WHERE j.chain_id=84532 AND j.config_version=1 AND j.proof IS NOT NULL ORDER BY w.id`);
+  return rows as {owner:Address;proof:TreasuryProof}[];
+}
+
+export type JarCredit = {hash:Hex;index:number;block:string;blockHash:Hex;token:Address;amount:string};
+export async function feeCheckpoint(owner:Address,chain:number,destination:Address) {
+  const {rows:[row]} = await database().query(`SELECT next_block::text AS next FROM jarx.fee_checkpoints
+    WHERE workspace_id=${scope} AND chain_id=$2 AND destination=$3`,[owner.toLowerCase(),chain,destination.toLowerCase()]);
+  return row?.next as string|undefined;
+}
+
+export async function saveFeeWindow(owner:Address,chain:number,destination:Address,previous:string|undefined,
+  from:bigint,through:bigint,credits:JarCredit[]) {
+  const connection = await database().connect();
+  const key = [owner.toLowerCase(),chain,destination.toLowerCase()];
+  try {
+    await connection.query("BEGIN");
+    const result = previous === undefined
+      ? await connection.query(`INSERT INTO jarx.fee_checkpoints (workspace_id,chain_id,destination,next_block)
+          VALUES (${scope},$2,$3,$4) ON CONFLICT DO NOTHING`,[...key,String(through+1n)])
+      : await connection.query(`UPDATE jarx.fee_checkpoints SET next_block=$4
+          WHERE workspace_id=${scope} AND chain_id=$2 AND destination=$3 AND next_block=$5`,
+        [...key,String(through+1n),previous]);
+    if (result.rowCount) {
+      await connection.query(`DELETE FROM jarx.jar_credits WHERE workspace_id=${scope}
+        AND chain_id=$2 AND destination=$3 AND block_number BETWEEN $4 AND $5`,[...key,String(from),String(through)]);
+      for (const credit of credits) {
+        await connection.query(`INSERT INTO jarx.jar_credits
+          (workspace_id,chain_id,destination,tx_hash,log_index,block_number,block_hash,token,amount)
+          VALUES (${scope},$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING`,
+        [...key,credit.hash.toLowerCase(),credit.index,credit.block,credit.blockHash.toLowerCase(),credit.token.toLowerCase(),credit.amount]);
+      }
+    }
+    await connection.query("COMMIT");
+  } catch (error) {
+    await connection.query("ROLLBACK");
+    throw error;
+  } finally { connection.release(); }
+}
+
+export async function indexedFees(owner:Address) {
+  const {rows} = await database().query(`SELECT DISTINCT ON (chain_id,destination,token) chain_id AS chain,
+    destination,token,tx_hash AS hash,block_number::text AS block
+    FROM jarx.jar_credits WHERE workspace_id=${scope}
+    ORDER BY chain_id,destination,token,block_number DESC,log_index DESC LIMIT 60`,[owner.toLowerCase()]);
+  return rows as {chain:number;destination:Address;token:Address;hash:Hex;block:string}[];
+}
 export async function attach(owner: Address, chain: number, address: Address, kind: "treasury" | "jar") {
   const id = await workspaceId(owner);
   await database().query("INSERT INTO jarx.sources VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING", [id,chain,address.toLowerCase(),kind]);

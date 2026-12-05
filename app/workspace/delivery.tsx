@@ -3,7 +3,7 @@
 import {useCallback,useEffect,useRef,useState,type FormEvent} from "react";
 import {decodeFunctionData,formatUnits,getAddress,isAddress,isAddressEqual,isHash,parseUnits,zeroAddress,type Address,type Hex} from "viem";
 import {
-  deliveryCall,deliveryRoutes,messageTransmitter,transmitterAbi,type DeliveryQuote,type DeliveryRecord,type DeliveryState,
+  deliveryCall,deliveryRoutes,messageTransmitter,transmitterAbi,type DeliveryQuote,type DeliveryRecord,type DeliveryRoute,type DeliveryState,
 } from "../../lib/delivery-types";
 import {useWallet} from "../wallet";
 import type {TreasuryDecision} from "../../lib/treasury-policy";
@@ -30,15 +30,15 @@ function remember(key:string,hash:Hex|null) {
   catch { /* The wallet retains the submitted transaction. */ }
 }
 
-export function TreasuryDelivery({owner,proposal,historyRefresh,arcVault,onVaultCredit}: {
-  owner:Address;proposal?:TreasuryDecision|null;historyRefresh:number;arcVault?:Address;onVaultCredit?:()=>void;
+export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault,onVaultCredit,route="base-ethereum",suggestedAmount}: {
+  owner:Address;proposal?:TreasuryDecision|null;historyRefresh:number;destinationVault?:Address;onVaultCredit?:()=>void;
+  route?:DeliveryRoute;suggestedAmount?:string;
 }) {
   const {sendTreasuryTransaction} = useWallet();
-  const route = arcVault ? "arc-base" : "base-ethereum";
   const config = deliveryRoutes[route];
-  const titleId = arcVault ? "arc-delivery-title" : "delivery-title";
-  const key = "jarx.delivery."+owner.toLowerCase()+(arcVault ? ".arc-base" : "");
-  const [recipient,setRecipient] = useState((arcVault ?? owner) as string);
+  const titleId = destinationVault ? route+"-delivery-title" : "delivery-title";
+  const key = "jarx.delivery."+owner.toLowerCase()+(destinationVault ? "."+route : "");
+  const [recipient,setRecipient] = useState((destinationVault ?? owner) as string);
   const [amount,setAmount] = useState("");
   const [feeLimit,setFeeLimit] = useState("2");
   const [review,setReview] = useState<{recipient:Address;amount:bigint;quote:DeliveryQuote}|null>(null);
@@ -55,6 +55,14 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,arcVault,onVault
   const credited = useRef(new Set<string>());
 
   useEffect(()=>{
+    if (suggestedAmount && !inFlight.current) {
+      setAmount(formatUnits(BigInt(suggestedAmount),6));
+      setReview(null);
+      setApproval(null);
+    }
+  },[suggestedAmount]);
+
+  useEffect(()=>{
     const delivery = proposal?.delivery;
     if (!proposal || !delivery?.quote || inFlight.current) return;
     const amount = BigInt(proposal.amount);
@@ -68,14 +76,14 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,arcVault,onVault
   },[proposal]);
 
   const request = useCallback(async (body?:Record<string,unknown>,signal?:AbortSignal)=>{
-    const response = await fetch(endpoint+(arcVault ? "?route=arc-base" : ""),{
+    const response = await fetch(endpoint+(destinationVault ? "?route="+route : ""),{
       method:body ? "POST" : "GET",signal,headers:{"X-JarX-Account":owner,"Content-Type":"application/json"},
       body:body ? JSON.stringify(body) : undefined,
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error);
     return result;
-  },[owner,arcVault]);
+  },[owner,destinationVault,route]);
 
   useEffect(()=>{
     const controller = new AbortController();
@@ -150,12 +158,12 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,arcVault,onVault
       const destination = getAddress(recipient.trim());
       const units = parseUnits(amount,6);
       if (units <= 0n) throw new Error("Enter a positive test USDC amount.");
-      if (arcVault && (!/^\d{1,3}(\.\d{1,2})?$/.test(feeLimit) || Number(feeLimit)<.01 || Number(feeLimit)>100)) {
+      if (destinationVault && (!/^\d{1,3}(\.\d{1,2})?$/.test(feeLimit) || Number(feeLimit)<.01 || Number(feeLimit)>100)) {
         throw new Error("Enter a Circle fee limit from 0.01% to 100%.");
       }
       setReview(null);
       const quote:DeliveryQuote = await request({action:"quote",recipient:destination,amount:String(units),revision,
-        ...(arcVault ? {feeLimitBps:Number(parseUnits(feeLimit,2))} : {})});
+        ...(destinationVault ? {feeLimitBps:Number(parseUnits(feeLimit,2))} : {})});
       setReview({recipient:destination,amount:units,quote});
       if (BigInt(quote.allowance) >= units) setApproval(null);
     });
@@ -177,7 +185,7 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,arcVault,onVault
       if (unresolved) { beginTracking(unresolved); throw new Error("Check the previous source transaction before sending another."); }
       const action = BigInt(quote.allowance) < amount ? "approve" : "burn";
       const result = await request({action,recipient,amount:String(amount),maxFee:quote.maxFee,revision,
-        ...(arcVault ? {feeLimitBps:Number(parseUnits(feeLimit,2))} : {})});
+        ...(destinationVault ? {feeLimitBps:Number(parseUnits(feeLimit,2))} : {})});
       const expected = deliveryCall(action,recipient,amount,BigInt(quote.maxFee),route);
       if (!isAddressEqual(result.to,expected.to) || result.data !== expected.data) {
         throw new Error("The transaction details differ from the delivery you reviewed.");
@@ -220,25 +228,26 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,arcVault,onVault
   const selected = history.find(row=>row.sourceHash.toLowerCase()===active?.toLowerCase());
   const displayState = state ?? selected?.state ?? null;
   const feeConsumesAmount = review && BigInt(review.quote.maxFee)>=review.amount;
-  const overLimit = review && arcVault && (feeConsumesAmount ||
+  const overLimit = review && destinationVault && (feeConsumesAmount ||
     BigInt(review.quote.maxFee)*10_000n>review.amount*parseUnits(feeLimit,2));
   return <section className="jar-settlement delivery-panel" aria-labelledby={titleId}>
-    <header className="vault-head"><div><h2 id={titleId} tabIndex={-1}>{arcVault ? "Deliver Arc USDC to your Base vault" : "Cross-chain delivery"}</h2>
-      <p>{arcVault ? "Bridge test USDC held in your Arc wallet. Confirmed USDC arrives in your Base claim balance." :
+    <header className="vault-head"><div><h2 id={titleId} tabIndex={-1}>{destinationVault
+      ? `Deliver ${route==="arc-base" ? "Arc" : "Ethereum Sepolia"} USDC to your Base vault` : "Cross-chain delivery"}</h2>
+      <p>{destinationVault ? `Bridge test USDC held in your ${config.sourceName} wallet. Confirmed USDC arrives in your Base claim balance.` :
         "Move test USDC from your Base Sepolia wallet to an Ethereum Sepolia treasury address."}</p>
     </div><a className="treasury-link" href="#vault-balance-title">Go to claim balance</a></header>
     <div className="delivery-grid">
       <form className="swap-form" onSubmit={getQuote}>
-        <label htmlFor={titleId+"-recipient"}>{arcVault ? "Base Sepolia payout vault" : "Ethereum Sepolia recipient"}</label>
+        <label htmlFor={titleId+"-recipient"}>{destinationVault ? "Base Sepolia payout vault" : "Ethereum Sepolia recipient"}</label>
         <input id={titleId+"-recipient"} value={recipient} onChange={event=>{setRecipient(event.target.value);setReview(null);setApproval(null);}}
-          disabled={busy} readOnly={revision!==null || Boolean(arcVault)} autoComplete="off" spellCheck={false} required />
+          disabled={busy} readOnly={revision!==null || Boolean(destinationVault)} autoComplete="off" spellCheck={false} required />
         <label htmlFor={titleId+"-amount"}>Amount in test USDC</label>
         <input id={titleId+"-amount"} value={amount} inputMode="decimal" onChange={event=>{setAmount(event.target.value);setReview(null);setApproval(null);}}
           disabled={busy} readOnly={revision!==null} required />
-        {arcVault && <label>Maximum Circle fee (%)
+        {destinationVault && <label>Maximum Circle fee (%)
           <input value={feeLimit} inputMode="decimal" required disabled={busy}
             onChange={event=>{setFeeLimit(event.target.value);setReview(null);}} /></label>}
-        <p>{!arcVault && "Claim from the Base payout vault first if the fees are still there. "}1Shot shows any wallet transaction charges separately.</p>
+        <p>{!destinationVault && "Claim from the Base payout vault first if the fees are still there. "}1Shot shows any wallet transaction charges separately.</p>
         <div className="vault-actions">
           <button type="submit" className={review ? "workspace-secondary" : "workspace-primary"} disabled={busy}>{review ? "Refresh delivery quote" : "Get delivery quote"}</button>
           {review && !overLimit && !review.quote.walletBlocked && BigInt(review.quote.balance)>=review.amount && !(approval && BigInt(review.quote.allowance)<review.amount) &&
@@ -296,6 +305,6 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,arcVault,onVault
         </details>
       </div>
     </div>
-    {!arcVault && <DeliveryAuthorization owner={owner} />}
+    {!destinationVault && <DeliveryAuthorization owner={owner} />}
   </section>;
 }

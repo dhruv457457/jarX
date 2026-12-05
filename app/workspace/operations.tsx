@@ -6,6 +6,7 @@ import type { Operations } from "../../lib/operations";
 import { OperationsCharts } from "./operations-charts";
 import { OperationsChat } from "./operations-chat";
 import { MarketChart } from "./market-chart";
+import { RouteReview } from "./route-review";
 
 const endpoint = "/api/workspace/operations";
 const amount = (value:string) => formatUnits(BigInt(value),6);
@@ -97,6 +98,7 @@ export function TreasuryOperations({owner,revision,onChecked}:{owner:Address;rev
           <li><a href="#treasury-agent-title">Payout rule</a><p>{data.payoutNext}</p></li>
           <li><a href="#delivery-title">Delivery tracker</a><p>{data.deliveryNext}</p></li>
         </ol>
+        <RouteReview owner={owner} />
       </section>
     </>}
   </section>;

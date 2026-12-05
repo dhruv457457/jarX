@@ -6,7 +6,7 @@ import { quoteWeth } from "./swap-chain";
 import { basketCall, basketPriceCall, basketTerms, releaserAbi } from "./release-types";
 
 const jarAbi = parseAbi(["function releaser() view returns (address)"]);
-const released = parseAbiItem(
+export const released = parseAbiItem(
   "event Released(uint256 indexed nonce,address indexed recipient,address indexed resource,address resourceRecipient,uint256 threshold,uint256 fee,address feeRecipient,address[] assets)",
 );
 

@@ -27,7 +27,7 @@ export async function quoteWeth(client: ReturnType<typeof baseClient>, amount: b
   return quotePool(client,swapVenues[0],amount,blockNumber);
 }
 
-async function quotePool(client: ReturnType<typeof networkClient>, venue: SwapVenue, amount: bigint, blockNumber: bigint) {
+export async function quotePool(client: ReturnType<typeof networkClient>, venue: SwapVenue, amount: bigint, blockNumber: bigint) {
   if (venue.version === 4) {
     const quote = await client.simulateContract({
       address:venue.quoter,abi:arcQuoterAbi,functionName:"quoteExactInputSingle",

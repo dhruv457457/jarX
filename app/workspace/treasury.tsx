@@ -9,6 +9,7 @@ import { VaultBalance } from "./vault-balance";
 import { TreasurySwap } from "./treasury-swap";
 import { JarSettlement } from "./jar-settlement";
 import { TreasuryDelivery } from "./delivery";
+import { ConvertEthereumFees } from "./conversion";
 import { TreasuryOperations } from "./operations";
 import { useWallet } from "../wallet";
 import { swapVenues } from "../../lib/swap-types";
@@ -33,6 +34,8 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
   const [message, setMessage] = useState("");
   const [settlementVersion, setSettlementVersion] = useState(0);
   const [deliveryReview,setDeliveryReview] = useState<TreasuryDecision|null>(null);
+  const [converted,setConverted] = useState<string>();
+  const onConverted = useCallback((amount:string)=>setConverted(amount),[]);
   const [addressKind, setAddressKind] = useState("treasury");
   const refreshSettlement = useCallback(() => setSettlementVersion(version => version+1), []);
   const pending = useRef(false);
@@ -189,7 +192,14 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
       <TreasuryDelivery owner={owner} proposal={deliveryReview} historyRefresh={settlementVersion} />
       <details id="arc-to-base" className="contract-details arc-delivery">
         <summary>Arc to Base vault</summary>
-        <TreasuryDelivery owner={owner} arcVault={proof.vault} historyRefresh={settlementVersion} onVaultCredit={refreshSettlement} />
+        <TreasuryDelivery owner={owner} route="arc-base" destinationVault={proof.vault}
+          historyRefresh={settlementVersion} onVaultCredit={refreshSettlement} />
+      </details>
+      <details id="ethereum-to-base" className="contract-details">
+        <summary>Ethereum Sepolia to Base vault</summary>
+        <ConvertEthereumFees owner={owner} onConverted={onConverted} />
+        <TreasuryDelivery owner={owner} route="ethereum-base" destinationVault={proof.vault} suggestedAmount={converted}
+          historyRefresh={settlementVersion} onVaultCredit={refreshSettlement} />
       </details>
       {sources}
     </CreatedTreasury> : choice === "create" ? <SetupReview data={state} busy={busy} walletOpen={walletOpen}

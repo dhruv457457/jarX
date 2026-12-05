@@ -92,9 +92,11 @@ Open **In your fee jar** and select **Check buyer decision**. The buyer values W
 - To buy one qualifying basket, set a separate funded `JARX_BUYER_PRIVATE_KEY` in the ignored environment and add `--execute --max-usdc 25 --max-gas-eth 0.001` to the same command. The buyer uses Base Sepolia, approves the exact amount, rechecks the basket before bidding, and verifies the vault credit and received tokens. Actual L1 fees can change while a transaction is pending.
 - If submission is uncertain, rerun against the same wallet and collector to reconcile the saved hash. A pending or unverified transaction blocks another send. The buyer receives the released assets. Buyer resale execution is future work.
 
-### Deliver Arc USDC to the Base vault
+### Deliver testnet fees to the Base vault
 
 Open **Arc to Base vault** in a created treasury. Enter an amount from the connected wallet’s Arc test USDC balance and set the maximum Circle fee percentage. JarX fixes the destination to your Base payout vault. A quote above the fee limit stays in **Wait**. 1Shot shows its own transaction charges during approval.
+
+Open **Ethereum Sepolia to Base vault** to convert test WETH from your wallet. JarX quotes Uniswap v3, budgets Ethereum gas and the Circle fee, and checks your cost limit before you sign. Refresh after approving WETH. JarX verifies the swap receipt against the amount paid and USDC received, then fills the verified proceeds into the delivery form. The bridge can also use test USDC already in that wallet. [Uniswap v3 deployments](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-ethereum-deployments)
 
 Approve the exact amount and refresh the quote before confirming the transfer. JarX follows the Arc burn, Circle attestation and Base mint. Once it verifies the vault credit, **Available to claim** refreshes. Use **Recover a delivery** with the Arc transaction hash to pick up an existing transfer. The wallet must be able to estimate gas and submit on Arc. [Circle CCTP addresses](https://developers.circle.com/cctp/references/contract-addresses)
 
@@ -107,6 +109,10 @@ Approve the exact amount and refresh the quote before confirming the transfer. J
 **Token prices** shows real daily USD closes from Coinbase for ETH and EURC and Kraken for USDC. Use the chart controls to select an asset and inspect a daily close. The Base jar shows its actual testnet token amounts alongside the Uniswap valuation. [Coinbase candles](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-candles) · [Kraken OHLC](https://docs.kraken.com/api-reference/market-data/get-ohlc-data)
 
 **Run treasury checks** refreshes the Base basket buyer and any enabled payout rule, and checks the latest pending delivery receipt. The dashboard links to each agent’s own controls. Existing wallet approval and on-chain permission flows handle execution.
+
+Run `npm run fees:watch` to track fees independently of the browser. The first scan covers recent confirmed blocks. Later scans resume per destination and reread eight overlapping blocks. The worker verifies JarX swap receipts and Base release payments before recording them. Deposits into owned jars get separate records, including tokens outside the supported basket.
+
+Open **Agent activity → Review routes and unexpected assets** to check Ethereum and Arc wallet balances against a 2% indicative cost threshold. Review Jar shows indexed deposits without a supported route and holdings in separate jars that need owner review. It links to their source receipts. Choose the final cost limit in the conversion or delivery form.
 
 **Ask treasury** opens a drawer with answers from workspace records and market feeds. Set `JARX_LLM_ENABLED=true` and `OPENROUTER_API_KEY` on the server to let the free router classify questions. Only the question with addresses and hashes masked goes to OpenRouter. JarX calculates amounts, prices and receipts independently and falls back to built-in routing during outages or after the quota. `JARX_LLM_DAILY_CALL_LIMIT` is global and accepts 1 to 10 calls per UTC day. Run `npm run db:migrate` for the chart index and shared quota table. [OpenRouter free router](https://openrouter.ai/openrouter/free)
 

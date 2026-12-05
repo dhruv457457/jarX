@@ -269,7 +269,7 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
         : <p role="status">Checking balance…</p>}
       {venue.chain !== 84532 && <p>{venue.version === 4
         ? <>Held on Arc. <a className="treasury-link" href="#arc-to-base">Review Arc to Base delivery</a></>
-        : "Held on Ethereum Sepolia. WETH needs conversion to USDC before Circle delivery."}</p>}
+        : <>Held on Ethereum Sepolia. <a className="treasury-link" href="#ethereum-to-base">Convert WETH and review delivery</a></>}</p>}
     </section>
     <section className="swap-activity" aria-label={venue.network + " fee activity"}>
       <h4>Recent fees</h4>

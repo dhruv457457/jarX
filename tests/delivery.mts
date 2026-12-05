@@ -66,4 +66,12 @@ const arcMintLogs = [{...mintLogs[0],address:testUsdc},{...mintLogs[1],
 assert.equal(deliveryMint(mintLogs,arcSource,arcAttested),false);
 assert.ok(deliveryMint(arcMintLogs,arcSource,arcAttested));
 assert.equal(deliveryCall("approve",recipient,amount,maxFee,"arc-base").to,deliveryRoutes["arc-base"].sourceToken);
-console.log("PASS Base to Ethereum and Arc to Base burn, attestation and destination mint matching.");
+const ethSource = deliverySource(sourceLogs("ethereum-base"),sender,"ethereum-base");
+assert.ok(ethSource);
+assert.equal(deliverySource(sourceLogs("ethereum-base"),sender,"arc-base"),null);
+const ethAttested = attestDelivery(ethSource,concat([header(nonce,2000,"ethereum-base"),body(recipient,fee,"ethereum-base")]));
+assert.ok(ethAttested);
+assert.equal(deliveryMint(arcMintLogs,ethSource,ethAttested),false);
+assert.ok(deliveryMint([{...mintLogs[0],address:testUsdc},{...mintLogs[1],
+  data:encodeAbiParameters(parseAbiParameters("uint32,bytes32,bytes"),[0,pad(tokenMessenger),ethAttested.body])}],ethSource,ethAttested));
+console.log("PASS CCTP burn, attestation and mint matching on all three delivery routes.");
