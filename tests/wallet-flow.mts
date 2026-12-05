@@ -238,6 +238,7 @@ try {
   async function openTreasuryAgent() {
     await openSection("Agents");
     await page.getByRole("navigation",{name:"Choose an agent"}).getByRole("link",{name:"Treasury agent",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Treasury agent",exact:true})).toBeVisible();
     await expect(page.getByRole("heading",{name:"Basket buyer",exact:true})).toBeHidden();
   }
   const openDelivery = (name: string) => page.getByRole("navigation", {name:"Delivery routes"}).getByRole("link", {name, exact:true}).click();
@@ -526,7 +527,11 @@ try {
   await expect(page.locator(".vault-amount")).toHaveText("0 test USDC");
   await openTreasuryAgent();
   const agentMinimum = page.getByLabel("Minimum balance (test USDC)");
-  if (!await agentMinimum.isVisible()) await page.getByText("Set payout rule",{exact:true}).click();
+  const ruleDetails = page.locator("details").filter({has:agentMinimum});
+  await expect(ruleDetails).toBeVisible();
+  if (!await ruleDetails.evaluate((element: HTMLDetailsElement)=>element.open)) {
+    await ruleDetails.locator("summary").click();
+  }
   await agentMinimum.fill("100");
   await page.getByLabel("Maximum per payout").fill("100");
   const destination = "0x0000000000000000000000000000000000000002";
