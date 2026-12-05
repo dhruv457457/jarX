@@ -42,8 +42,10 @@ jobs:
         env:
           JARX_TEST_BROWSER: bundled
           JARX_TEST_SELF_SIGNED: "true"
-      - name: Validate service configuration
-        run: docker compose --profile operator --profile incoming-operator config --quiet
+      - name: Validate service configuration and build the release image
+        run: |
+          docker compose --profile operator --profile incoming-operator config --quiet
+          docker compose build web
         env:
           DATABASE_URL: postgres://ci:ci@127.0.0.1/jarx
           JARX_SESSION_SECRET: "1111111111111111111111111111111111111111111111111111111111111111"
