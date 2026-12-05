@@ -110,4 +110,6 @@ Share public error text and the failing stage. Keep signatures, passkey data, co
 
 **Reproduced outside the wallet.** `relayer_estimate7710Transaction` on the development relayer returned the same error with an unsigned Arc swap estimate. The current Arc RPC at `https://rpc.testnet.arc.io` returned chain `0x4cef52`, and its own gas estimate for the same swap succeeded. The legacy hostname returned `ENOTFOUND`. [1Shot relayer reference](https://1shotapi.com/docs/api-reference/public-relayer)
 
+**Repeat check at 17:38 IST on December 5.** Using a fresh 0.01 test USDC quote at Arc block `75734739`, the same swap calldata passed `eth_call` and returned **168,619 gas** from `eth_estimateGas` on `rpc.testnet.arc.io`. The 1Shot development relayer returned Arc capabilities, then returned HTTP 200 with `success: false` and `Gas estimation failed: getaddrinfo ENOTFOUND rpc.testnet.arc.network` on two consecutive estimate requests. Both requests used the same swap calldata and the relayer’s USDC fee leg. These checks sent no transaction.
+
 **Expected result.** The relayer estimates Arc Testnet gas using an endpoint that resolves and returns the Arc chain ID. JarX now shows a retry state for this exact upstream error before opening the wallet.
