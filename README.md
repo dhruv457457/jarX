@@ -118,7 +118,7 @@ Open **Agent activity → Review routes and unexpected assets** to check Ethereu
 
 **Ask treasury** opens a drawer with answers from workspace records and market feeds. Set `JARX_LLM_ENABLED=true` and `OPENROUTER_API_KEY` on the server to let the free router classify questions. Only the question with addresses and hashes masked goes to OpenRouter. JarX calculates amounts, prices and receipts independently and falls back to built-in routing during outages or after the quota. `JARX_LLM_DAILY_CALL_LIMIT` is global and accepts 1 to 10 calls per UTC day. Run `npm run db:migrate` for the chart index and shared quota table. [OpenRouter free router](https://openrouter.ai/openrouter/free)
 
-The [agent audit and build plan](./AGENT_REVIEW.md) covers current limitations, comparisons with prior Uniswap prize winners, and the proposed fee settlement workflow.
+The [settlement agent build plan](./AGENT_BUILD_PLAN.md) defines the coordinator, collector permissions, Ask Rex and the three release milestones. The [earlier agent audit](./AGENT_REVIEW.md) records the original findings and comparisons with prior Uniswap prize winners.
 
 Open **Available to claim → Treasury agent → Set payout rule**. Save a minimum vault balance, a maximum amount per claim, and a percentage limit on estimated network costs. Select **Check payout rule**. A qualifying balance offers **Review agent’s claim**, which refreshes the recommendation before opening the owner’s existing 1Shot claim flow. Confirm the exact fee in 1Shot. The estimate covers the Base network cost of the direct vault call. The payout rule is advisory for this path and the owner signs to withdraw to their own wallet.
 
