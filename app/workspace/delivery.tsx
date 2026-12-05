@@ -3,21 +3,13 @@
 import {useCallback,useEffect,useRef,useState,type FormEvent} from "react";
 import {decodeFunctionData,formatUnits,getAddress,isAddress,isAddressEqual,isHash,parseUnits,zeroAddress,type Address,type Hex} from "viem";
 import {
-  deliveryCall,deliveryRoutes,messageTransmitter,transmitterAbi,type DeliveryQuote,type DeliveryRecord,type DeliveryRoute,type DeliveryState,
+  deliveryCall,deliveryRoutes,deliveryStateLabel,messageTransmitter,transmitterAbi,type DeliveryQuote,type DeliveryRecord,type DeliveryRoute,type DeliveryState,
 } from "../../lib/delivery-types";
 import {useWallet} from "../wallet";
 import type {TreasuryDecision} from "../../lib/treasury-policy";
 import {DeliveryAuthorization} from "./delivery-permission";
 
 const endpoint = "/api/workspace/delivery";
-const stateLabel:Record<DeliveryState,string> = {
-  source_pending:"Waiting for source confirmation",
-  source_failed:"The source transaction reverted",
-  waiting_attestation:"Source confirmed · waiting for Circle’s attestation",
-  ready_to_mint:"Attested · waiting for destination mint",
-  destination_pending:"Destination submitted · waiting for confirmation",
-  delivered:"Delivery confirmed",
-};
 const usdc = (amount:string|bigint)=>formatUnits(BigInt(amount),6)+" test USDC";
 function localHash(key:string) {
   try {
@@ -271,7 +263,7 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
       <div className="delivery-tracking">
         <h3>Delivery receipts</h3>
         {active && <div aria-live="polite">
-          {displayState && <p>{stateLabel[displayState]}</p>}
+          {displayState && <p>{deliveryStateLabel[displayState]}</p>}
           {selected && <p>{usdc(selected.amount)} to <code>{selected.recipient}</code></p>}
           {selected?.received && <p>Received <strong>{usdc(selected.received)}</strong></p>}
           <div className="vault-actions">
@@ -290,7 +282,7 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
         {history.filter(row=>row.sourceHash.toLowerCase()!==active?.toLowerCase()).map(row=>
           <button className="delivery-history-item" type="button" key={row.sourceHash} onClick={()=>{
             setActive(row.sourceHash);setState(row.state);setTrackError("");
-          }}>{usdc(row.amount)} · {stateLabel[row.state]} · {row.sourceHash.slice(0,8)}…</button>)}
+          }}>{usdc(row.amount)} · {deliveryStateLabel[row.state]} · {row.sourceHash.slice(0,8)}…</button>)}
         <details className="contract-details"><summary>Recover a delivery</summary>
           <form className="swap-recovery" onSubmit={event=>void recover(event,null)}>
             <label htmlFor={titleId+"-source-hash"}>{config.sourceName} transaction hash</label>

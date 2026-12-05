@@ -6,7 +6,7 @@ import { baseTestId } from "./treasury-types";
 import type { SwapReceipt } from "./swap-types";
 import type { BuyerReview } from "./buyer";
 import type { TreasuryDecision, TreasuryRule } from "./treasury-policy";
-import type { DeliveryRecord, DeliveryRoute } from "./delivery-types";
+import { pendingDeliveryStates, type DeliveryRecord, type DeliveryRoute } from "./delivery-types";
 
 const poolSlot = globalThis as typeof globalThis & { jarxPool?: Pool };
 function database() {
@@ -31,6 +31,14 @@ export async function deliveryHistory(owner:Address, hash?:Hex,route?:DeliveryRo
     AND ($2::text IS NULL OR source_hash=$2) AND ($3::text IS NULL OR route=$3) ORDER BY updated_at DESC LIMIT 15`,
     [owner.toLowerCase(),hash?.toLowerCase()??null,route??null]);
   return rows;
+}
+
+export async function pendingDeliveries(owner:Address) {
+  const {rows} = await database().query<StoredDelivery & {count:number}>(`SELECT ${deliveryColumns},
+    count(*) OVER ()::int AS count FROM jarx.deliveries WHERE workspace_id=${scope}
+    AND state=ANY($2::text[]) ORDER BY updated_at DESC,route,source_hash LIMIT 5`,
+    [owner.toLowerCase(),pendingDeliveryStates]);
+  return {count:rows[0]?.count ?? 0,records:rows.map(({count:_,rowVersion:__,...record})=>record)};
 }
 
 export async function recordDelivery(owner:Address,record:Omit<DeliveryRecord,"updatedAt">,previous?:StoredDelivery) {
@@ -87,11 +95,14 @@ export async function enabledDeliveryRules() {
   return rows as (TreasuryRule & {owner:Address;deliveryRecipient:Address})[];
 }
 
-export async function deliveryPendingRows() {
-  const {rows} = await database().query(`SELECT w.owner, d.source_hash AS "sourceHash",d.route
+type DeliveryCursor = {owner:Address;sourceHash:Hex;route:DeliveryRoute};
+export async function deliveryPendingRows(after?:DeliveryCursor) {
+  const {rows} = await database().query<DeliveryCursor>(`SELECT w.owner,d.source_hash AS "sourceHash",d.route
     FROM jarx.deliveries d JOIN jarx.workspaces w ON w.id=d.workspace_id
-    WHERE d.state IN ('waiting_attestation','ready_to_mint','destination_pending') ORDER BY d.updated_at LIMIT 25`);
-  return rows as {owner:Address;sourceHash:Hex;route:DeliveryRoute}[];
+    WHERE d.state IN ('waiting_attestation','ready_to_mint','destination_pending')
+    AND ($1::text IS NULL OR (w.owner,d.route,d.source_hash)>($1,$2::text,$3::text))
+    ORDER BY w.owner,d.route,d.source_hash LIMIT 25`,[after?.owner??null,after?.route??null,after?.sourceHash??null]);
+  return rows;
 }
 
 type DeliverySubmission = {owner:Address;hash:Hex;raw:Hex;deadline:number;ruleRevision:number|null};
@@ -274,14 +285,20 @@ export async function recordPayout(owner: Address, kind: "release" | "claim", ha
     [owner.toLowerCase(),kind,hash.toLowerCase(),receipt.block,receipt.blockHash.toLowerCase(),receipt.amount]);
 }
 
+export async function recentPayouts(owner: Address, limit=15) {
+  const {rows} = await database().query<{kind:"release"|"claim";hash:Hex;amount:string}>(
+    `SELECT kind,tx_hash AS hash,amount::text FROM jarx.payout_receipts WHERE workspace_id=${scope}
+    ORDER BY block_number DESC,tx_hash DESC LIMIT $2`, [owner.toLowerCase(),limit]);
+  return rows;
+}
+
 export async function payoutActivity(owner: Address) {
   const [history, totals] = await Promise.all([
-    database().query(`SELECT kind,tx_hash AS hash,amount::text FROM jarx.payout_receipts
-      WHERE workspace_id=${scope} ORDER BY block_number DESC,tx_hash DESC LIMIT 15`, [owner.toLowerCase()]),
+    recentPayouts(owner),
     database().query(`SELECT coalesce(sum(amount) FILTER (WHERE kind='claim'),0)::text AS claimed
       FROM jarx.payout_receipts WHERE workspace_id=${scope}`, [owner.toLowerCase()]),
   ]);
-  return { receipts:history.rows, claimed:totals.rows[0].claimed as string };
+  return { receipts:history, claimed:totals.rows[0].claimed as string };
 }
 
 export type BuyerIntent = {

@@ -19,7 +19,7 @@ const abi = parseAbi([
 export const treasuryCreatedEvent = parseAbiItem("event TreasuryCreated(address indexed collector,address vault,address jar,address releaser)");
 export function baseClient() {
   const url = process.env.ALCHEMY_API_KEY ? "https://base-sepolia.g.alchemy.com/v2/" + process.env.ALCHEMY_API_KEY : undefined;
-  return createPublicClient({ chain: baseSepolia, transport: http(process.env.BASE_SEPOLIA_RPC_URL ?? url, { retryCount: 1, timeout: 7000 }) });
+  return createPublicClient({ chain: baseSepolia, transport: http(process.env.BASE_SEPOLIA_RPC_URL || url, { retryCount: 1, timeout: 7000 }) });
 }
 type Entry = { address: Address; codeHash: Hex };
 export type Registry = { chainId: number; resource: Address; threshold: string; collectorFactory: Entry; jarFactory: Entry; feeController: Entry };

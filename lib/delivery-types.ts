@@ -53,6 +53,17 @@ export function deliveryCall(kind:"approve"|"burn",recipient:Address,amount:bigi
 }
 
 export type DeliveryState = "source_pending"|"source_failed"|"waiting_attestation"|"ready_to_mint"|"destination_pending"|"delivered";
+export const pendingDeliveryStates: readonly DeliveryState[] = [
+  "source_pending","waiting_attestation","ready_to_mint","destination_pending",
+];
+export const deliveryStateLabel: Record<DeliveryState,string> = {
+  source_pending:"Waiting for source confirmation",
+  source_failed:"The source transaction reverted",
+  waiting_attestation:"Source confirmed · waiting for Circle’s attestation",
+  ready_to_mint:"Attested · waiting for destination mint",
+  destination_pending:"Destination submitted · waiting for confirmation",
+  delivered:"Delivery confirmed",
+};
 export type DeliveryRecord = {
   sourceHash:Hex; destinationHash:Hex|null; recipient:Address; amount:string;
   maxFee:string; received:string|null; state:DeliveryState; updatedAt:string; route?:DeliveryRoute;

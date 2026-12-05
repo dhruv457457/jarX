@@ -1,0 +1,55 @@
+x-runtime: &runtime
+  image: jarx:testnet
+  build: .
+  init: true
+x-network-env: &network-env
+  DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env.deploy}
+  ALCHEMY_API_KEY: ${ALCHEMY_API_KEY:-}
+  BASE_SEPOLIA_RPC_URL: ${BASE_SEPOLIA_RPC_URL:-}
+  ETH_SEPOLIA_RPC_URL: ${ETH_SEPOLIA_RPC_URL:-}
+  ARC_TESTNET_RPC_URL: ${ARC_TESTNET_RPC_URL:-https://rpc.testnet.arc.io}
+x-worker: &worker
+  <<: *runtime
+  environment: *network-env
+  restart: unless-stopped
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
+services:
+  migrate:
+    <<: *runtime
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env.deploy}
+    command: ["node","scripts/migrate.mjs"]
+  web:
+    <<: *worker
+    environment:
+      <<: *network-env
+      JARX_SESSION_SECRET: ${JARX_SESSION_SECRET:?Set JARX_SESSION_SECRET in .env.deploy}
+      JARX_LLM_ENABLED: ${JARX_LLM_ENABLED:-false}
+      JARX_LLM_DAILY_CALL_LIMIT: ${JARX_LLM_DAILY_CALL_LIMIT:-10}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    ports:
+      - "127.0.0.1:${JARX_WEB_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+  fees:
+    <<: *worker
+    command: ["node","--import","tsx","scripts/fee-index.mts"]
+  decisions:
+    <<: *worker
+    command: ["node","--import","tsx","scripts/treasury-agent.mts","--watch"]
+  receipts:
+    <<: *worker
+    command: ["node","--import","tsx","scripts/delivery-worker.mts","--track-only"]
+  delivery-operator:
+    <<: *worker
+    profiles: ["operator"]
+    environment:
+      <<: *network-env
+      JARX_DELIVERY_OPERATOR_PRIVATE_KEY: ${JARX_DELIVERY_OPERATOR_PRIVATE_KEY:-}
+    command: ["node","--import","tsx","scripts/delivery-worker.mts","--operator-only"]

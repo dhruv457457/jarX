@@ -33,6 +33,15 @@ let evm: Awaited<ReturnType<typeof browserChain>> | undefined;
 const manifests=await mkdtemp(join(tmpdir(),"jarx-browser-contracts-"));
 const rpc = http.createServer(async(req,res)=>{
   let body=""; for await(const chunk of req) body+=chunk;
+  if (req.url==="/sepolia" || req.url==="/arc") {
+    const r=JSON.parse(body);
+    const chain=req.url==="/arc" ? 5042002 : 11155111;
+    const balance=chain===5042002 ? 40_000_000n : 0n;
+    const result=r.method==="eth_chainId" ? toHex(chain) : r.method==="eth_blockNumber" ? "0x123"
+      : r.method==="eth_call" ? toHex(balance,{size:32}) : null;
+    res.setHeader("content-type","application/json");
+    res.end(JSON.stringify({jsonrpc:"2.0",id:r.id,result}));return;
+  }
   if(evm){
     const upstream=await fetch(evm.url,{method:"POST",body,headers:{"Content-Type":"application/json"}});
     res.setHeader("content-type","application/json");res.end(await upstream.text());return;
@@ -56,7 +65,8 @@ const tls=https.createServer({cert:await readFile("certificates/localhost.pem"),
 const url="https://localhost:"+await listen(tls);
 const databaseUrl=`postgres://postgres:${password}@127.0.0.1:${dbPort}/postgres`;
 const env={...process.env,DATABASE_URL:databaseUrl,JARX_SESSION_SECRET:randomBytes(32).toString("hex"),JARX_LLM_ENABLED:"false",
-  JARX_DEPLOYMENTS_DIR:manifests,BASE_SEPOLIA_RPC_URL:"http://127.0.0.1:"+rpcPort};
+  JARX_DEPLOYMENTS_DIR:manifests,BASE_SEPOLIA_RPC_URL:"http://127.0.0.1:"+rpcPort,
+  ETH_SEPOLIA_RPC_URL:"http://127.0.0.1:"+rpcPort+"/sepolia",ARC_TESTNET_RPC_URL:"http://127.0.0.1:"+rpcPort+"/arc"};
 let server: ReturnType<typeof spawn> | undefined;
 let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 try {
@@ -67,8 +77,8 @@ try {
   let up=false;
   for(let i=0;i<80 && !up;i++) { up=await fetch("http://127.0.0.1:"+appPort+"/api/session").then(r=>r.status===401).catch(()=>false); if(!up) await delay(150); }
   assert.ok(up,"Test server must be running with a production build");
-  browser=await chromium.launch({channel:"chrome",headless:true});
-  const ctx=await browser.newContext();
+  browser=await chromium.launch({channel:process.env.JARX_TEST_BROWSER==="bundled" ? undefined : "chrome",headless:true});
+  const ctx=await browser.newContext({ignoreHTTPSErrors:process.env.JARX_TEST_SELF_SIGNED==="true"});
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: url });
   let account=privateKeyToAccount(generatePrivateKey());
   const challenges: string[]=[];
@@ -217,7 +227,7 @@ try {
   for (const [name,anchor] of [["Available to claim","vault-balance-title"],["Basket buyer","buyer-review-title"],["Treasury agent","treasury-agent-title"],["Cross-chain delivery","delivery-title"]]) {
     await shortcuts.getByRole("link",{name}).click();
     await expect(page).toHaveURL(new RegExp("#"+anchor+"$"));
-    await expect(page.getByRole("heading",{name,exact:true})).toBeInViewport();
+    await expect(page.locator("#"+anchor)).toBeInViewport();
   }
   const deliveryForm = page.getByRole("region",{name:"Cross-chain delivery"});
   await expect(deliveryForm.getByLabel("Ethereum Sepolia recipient")).toHaveValue(account.address);
@@ -328,6 +338,8 @@ try {
   await arcCard.getByRole("button",{name:"Stop tracking"}).click();
   await expect(cards.first().getByText("Your first confirmed swap fee will appear here.")).toBeVisible();
   const activity = page.getByRole("region",{name:"Treasury activity"});
+  await expect(activity.getByRole("region",{name:"Available to claim"})).toContainText("0 test USDC");
+  await expect(activity.getByRole("region",{name:"Balances by network"})).toContainText("40 test USDC");
   const market = activity.getByRole("region",{name:"Token prices"});
   await expect(market.getByRole("img",{name:/ETH daily USD closes/})).toBeVisible();
   await market.getByLabel("Market token").selectOption("USDC");
@@ -346,9 +358,18 @@ try {
       (workspace_id,chain_id,tx_hash,log_index,block_number,block_hash,evidence)
       SELECT id,5042002,$2,0,1,$3,$4::jsonb FROM jarx.workspaces WHERE owner=$1`,
       [account.address.toLowerCase(),dailyReceipt.hash,dailyReceipt.blockHash,JSON.stringify(dailyReceipt)]);
+    await chartDb.query(`INSERT INTO jarx.deliveries
+      (workspace_id,route,source_hash,recipient,amount,max_fee,state)
+      SELECT id,'arc-base',$2,$3,10000000,62771,'waiting_attestation' FROM jarx.workspaces WHERE owner=$1`,
+      [account.address.toLowerCase(),"0x"+"8".repeat(64),lockedVault.toLowerCase()]);
   } finally { await chartDb.end(); }
   await activity.getByRole("button",{name:"Run treasury checks"}).click();
   await expect(activity.getByText("Treasury checks updated.")).toBeVisible();
+  const pendingTransfers=activity.getByRole("region",{name:"Pending deliveries · 1"});
+  await expect(pendingTransfers).toContainText("waiting for Circle’s attestation");
+  await expect(pendingTransfers.getByRole("link",{name:/Source receipt/})).toHaveAttribute("href",/testnet\.arcscan\.app\/tx\/0x8/);
+  await activity.getByText("Daily recap · UTC",{exact:true}).click();
+  await expect(activity.locator(".dashboard-recap")).toContainText("0.000002 test USDC · 1 receipt");
   await charts.getByLabel("Fee network").selectOption("5042002");
   await charts.getByRole("button",{name:"30D"}).click();
   await expect(charts.getByText(/0\.000002 test USDC · 1 receipt/)).toBeVisible();
@@ -399,6 +420,8 @@ try {
   await expect(page.getByText("25 test USDC reached your vault. You can now claim it below.")).toBeVisible({timeout:15000});
   await expect(page.getByText("Buyer payment · 25 test USDC")).toBeVisible();
   await expect(page.locator(".vault-amount")).toHaveText("25 test USDC");
+  await expect(activity.getByRole("region",{name:"Available to claim"})).toContainText("25 test USDC");
+  await expect(activity.getByRole("region",{name:"Recent verified receipts"})).toContainText("Basket sale");
   await expect(page.getByText("Available to claim from your payout vault").locator("xpath=following-sibling::dd")).toHaveText("25 test USDC");
   await page.getByRole("button",{name:"Check payout rule"}).click();
   await page.getByRole("button",{name:"Review agent’s claim"}).click();

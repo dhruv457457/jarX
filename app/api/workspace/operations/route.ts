@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requestOrigin, sessionOwner } from "../../../../lib/session-request";
 import { readOperations, runOperationsChecks } from "../../../../lib/operations";
+import { readDashboard } from "../../../../lib/dashboard";
 import { answerOperations } from "../../../../lib/operations-chat";
 import { workspaceState } from "../../../../lib/workspace-store";
 
@@ -19,7 +20,7 @@ export async function GET(request: NextRequest) {
   try {
     const {job} = await workspaceState(owner);
     if (!job?.proof) return json({error:"Create a treasury to view its activity."},409);
-    return json({operations:await readOperations(job.proof)});
+    return json({operations:await readDashboard(job.proof)});
   } catch {
     return json({error:"Treasury activity is temporarily unavailable."},503);
   }
@@ -38,7 +39,7 @@ export async function POST(request: NextRequest) {
     if (!job?.proof) return json({error:"Create a treasury to use treasury assistance."},409);
     if (body.action === "check") {
       const unavailable = await runOperationsChecks(job.proof,true);
-      return json({unavailable,operations:await readOperations(job.proof)});
+      return json({unavailable,operations:await readDashboard(job.proof)});
     }
     return json({answer:await answerOperations(question,body.prior,await readOperations(job.proof))});
   } catch {

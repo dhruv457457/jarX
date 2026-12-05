@@ -4,6 +4,8 @@ JarX is for a wallet, swap app or protocol that earns fees in several tokens and
 
 **Status.** Treasury creation and fee basket sales work on Base Sepolia. Three swap cards show verified fee receipts and the current balance at the selected fee destination. Base Sepolia and Ethereum Sepolia use Uniswap v3. Arc Testnet uses Uniswap v4. [Deployment manifest](./deployments/base-sepolia.json) · [Build plan](./BUILD_PLAN.md)
 
+The collector dashboard shows the Base claim balance, funds held on each testnet, pending deliveries and verified receipts. Expand **Daily recap** for that UTC day’s collected fees. [Hosting and collector walkthrough](./RELEASE.md)
+
 ## Sell a Base Sepolia fee basket
 
 1. In **Your treasury**, find **Sell fee basket**. Compare the quoted WETH and USDC value with the USDC the buyer would pay. **Check buyer decision** shows whether the configured price clears the project buyer’s cost and margin checks.

@@ -1,4 +1,5 @@
 import {setTimeout as delay} from "node:timers/promises";
+import {parseArgs} from "node:util";
 import {encodeFunctionData,isAddressEqual,keccak256,parseEther,TransactionNotFoundError,type Hex} from "viem";
 import {privateKeyToAccount} from "viem/accounts";
 import {estimateBaseFees} from "../lib/base-cost";
@@ -11,19 +12,24 @@ import {baseTestId} from "../lib/treasury-types";
 import {deliveryInTransit,deliveryPendingRows,enabledDeliveryRules,treasuryAgent,withDeliveryOperator,workspaceState} from "../lib/workspace-store";
 
 const minimum = (values:bigint[])=>values.reduce((a,b)=>a<b?a:b);
+let cursor: Awaited<ReturnType<typeof deliveryPendingRows>>[number] | undefined;
 
 async function refreshReceipts() {
-  for (const {owner,sourceHash,route} of await deliveryPendingRows()) {
+  const rows = await deliveryPendingRows(cursor);
+  let deferred = false;
+  for (const {owner,sourceHash,route} of rows) {
     try {
       const vault = route!=="base-ethereum" ? (await workspaceState(owner)).job?.proof?.vault : undefined;
       if (route!=="base-ethereum" && !vault) continue;
       await refreshDelivery(owner,sourceHash,undefined,route,vault);
     }
-    catch { console.error("Delivery receipt check deferred",sourceHash); }
+    catch { deferred=true; console.error("Delivery receipt check deferred",sourceHash); }
   }
+  cursor = rows.length===25 ? rows.at(-1) : undefined;
+  return deferred;
 }
 
-async function main() {
+async function operatorWorker(once:boolean,track:boolean) {
   const key = process.env.JARX_DELIVERY_OPERATOR_PRIVATE_KEY;
   if (!key || !/^0x[0-9a-f]{64}$/i.test(key)) throw new Error("Set the Base Sepolia operator key before starting automatic delivery.");
   const account = privateKeyToAccount(key as Hex);
@@ -31,11 +37,10 @@ async function main() {
   const deployment = await permissionDeployment(client);
   if (!deployment || !isAddressEqual(deployment.operator,account.address)) throw new Error("The verified contract uses a different delivery operator.");
   const broadcast = (raw:Hex) => client.request({method:"eth_sendRawTransaction",params:[raw]});
-  const once = process.argv.includes("--once");
   let nextCheck = 0;
   for (;;) {
     try {
-      await refreshReceipts();
+      if (track && await refreshReceipts() && once) process.exitCode=1;
       await withDeliveryOperator(account.address,async store=>{
         if (store.pending) {
           const {owner,hash,raw,deadline,ruleRevision} = store.pending;
@@ -102,6 +107,27 @@ async function main() {
       });
     } catch { console.error("Delivery check deferred. Stored submissions will be reconciled before another send."); if (once) process.exitCode=1; }
     if (once) return;
+    await delay(30_000);
+  }
+}
+
+async function main() {
+  const {values} = parseArgs({options:{
+    once:{type:"boolean",default:false},
+    "track-only":{type:"boolean",default:false},
+    "operator-only":{type:"boolean",default:false},
+  }});
+  if (values["track-only"] && values["operator-only"]) throw new Error("Choose one delivery worker mode.");
+  if (!values["track-only"]) return operatorWorker(values.once,!values["operator-only"]);
+  console.log("Delivery receipt tracker is running.");
+  for (;;) {
+    try {
+      if (await refreshReceipts() && values.once) process.exitCode=1;
+    } catch {
+      console.error("Delivery receipt checks deferred. Saved receipts will be retried.");
+      if (values.once) process.exitCode=1;
+    }
+    if (values.once) return;
     await delay(30_000);
   }
 }

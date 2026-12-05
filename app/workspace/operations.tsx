@@ -1,18 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { formatUnits, type Address } from "viem";
-import type { Operations } from "../../lib/operations";
+import type { Address } from "viem";
+import type { Dashboard } from "../../lib/dashboard";
+import { DashboardOverview } from "./dashboard";
 import { OperationsCharts } from "./operations-charts";
 import { OperationsChat } from "./operations-chat";
 import { MarketChart } from "./market-chart";
 import { RouteReview } from "./route-review";
 
 const endpoint = "/api/workspace/operations";
-const amount = (value:string) => formatUnits(BigInt(value),6);
 
 export function TreasuryOperations({owner,revision,onChecked}:{owner:Address;revision:number;onChecked:()=>void}) {
-  const [data,setData] = useState<Operations|null>(null);
+  const [data,setData] = useState<Dashboard|null>(null);
   const [error,setError] = useState("");
   const [status,setStatus] = useState("");
   const [checking,setChecking] = useState(false);
@@ -73,16 +73,14 @@ export function TreasuryOperations({owner,revision,onChecked}:{owner:Address;rev
 
   return <section className="treasury-operations" aria-labelledby="treasury-activity">
     <div className="operations-heading">
-      <div><h2 id="treasury-activity">Treasury activity</h2>
-        {data?.snapshot && <p><a href="#vault-balance-title" className="treasury-link">{amount(data.snapshot.vaultBalance)} test USDC</a> available to claim</p>}
-      </div>
+      <h2 id="treasury-activity">Treasury activity</h2>
       <OperationsChat owner={owner} />
     </div>
-    <MarketChart />
     {error && <p role="alert" className="setup-error">{error} <button type="button"
       onClick={()=>setRetry(value=>value+1)}>Retry</button></p>}
     {!data && !error && <p role="status">Loading verified treasury activity…</p>}
     {data && <>
+      <DashboardOverview data={data} stale={Boolean(error)} />
       <OperationsCharts operations={data} />
       <section className="treasury-panel operations-agents" aria-labelledby="operations-agents-title">
         <div className="operations-heading">
@@ -101,5 +99,6 @@ export function TreasuryOperations({owner,revision,onChecked}:{owner:Address;rev
         <RouteReview owner={owner} />
       </section>
     </>}
+    <MarketChart />
   </section>;
 }

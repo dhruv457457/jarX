@@ -1,0 +1,49 @@
+name: JarX checks
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.5.1
+      - run: npm ci
+      - run: npm run contracts:prepare
+      - run: forge test
+      - run: npm run test:storage
+      - run: npm run test:setup
+      - run: npm run test:delivery
+      - run: npm run build
+      - run: npm run typecheck
+      - name: Install fixture browser and HTTPS certificate
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          mkdir -p certificates
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' \
+            -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' \
+            -keyout certificates/localhost-key.pem -out certificates/localhost.pem
+      - name: Run the collector walkthrough against local fixtures
+        run: npm run test:wallet
+        env:
+          JARX_TEST_BROWSER: bundled
+          JARX_TEST_SELF_SIGNED: "true"
+      - name: Validate service configuration
+        run: docker compose config --quiet && docker compose --profile operator config --quiet
+        env:
+          DATABASE_URL: postgres://ci:ci@127.0.0.1/jarx
+          JARX_SESSION_SECRET: "1111111111111111111111111111111111111111111111111111111111111111"

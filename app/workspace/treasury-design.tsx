@@ -89,18 +89,21 @@ export function SetupReview({ data, busy, walletOpen, onCreate, onSave, onCheck,
   </>;
 }
 
-export function CreatedTreasury({ proof, children }: { proof: TreasuryProof; children?: ReactNode }) {
+export function CreatedTreasury({ proof, overview, children }: { proof: TreasuryProof; overview: ReactNode; children?: ReactNode }) {
   return <>
     <div className="treasury-title confirmed-title">
-      <div><h1>Your treasury</h1><p>Route your app’s fees into your jar on Base Sepolia.</p></div>
+      <div><h1>Your treasury</h1><p>Collect fees across networks and manage your Base Sepolia payout vault.</p></div>
       <strong className="treasury-confirmed">Deployment confirmed</strong>
     </div>
     <nav className="treasury-shortcuts" aria-label="Treasury shortcuts">
+      <a className="workspace-secondary" href="#source-workbench-title">Collect fees</a>
       <a className="workspace-secondary" href="#vault-balance-title">Available to claim</a>
       <a className="workspace-secondary" href="#treasury-agent-title">Treasury agent</a>
       <a className="workspace-secondary" href="#delivery-title">Cross-chain delivery</a>
       <a className="workspace-secondary" href="#buyer-review-title">Basket buyer</a>
+      <a className="workspace-secondary" href="#routing-title">Fee routing</a>
     </nav>
+    {overview}
     <div className="treasury-layout">
       <section className="routing-panel" aria-labelledby="routing-title">
         <h2 id="routing-title">Set up fee routing</h2>
@@ -131,14 +134,12 @@ export function CreatedTreasury({ proof, children }: { proof: TreasuryProof; chi
 export function TreasuryChoices({ saved, busy, onFind }: { saved: boolean; busy: boolean; onFind: () => void }) {
   return <>
     <div className="treasury-title"><h1>Choose your treasury</h1>
-      <p>Collect your app’s swap fees or track an address you already use.</p>
+      <p>Create a testnet treasury, recover one you own, or follow a public address.</p>
     </div>
-    <div className="treasury-layout">
-      <FeeRoute />
-      <div className="treasury-entry-options">
+    <div className="treasury-entry-options">
         <section className="treasury-review treasury-intro">
           <h2>{saved ? "Resume treasury setup" : "Create your treasury"}</h2>
-          <p>A fee jar for your app and a payout vault for your wallet, created together on Base Sepolia.</p>
+          <p>One transaction creates your fee jar and claimable USDC vault on Base Sepolia. Review it in 1Shot.</p>
           <Link className="workspace-primary" href="/workspace?setup=create">{saved ? "Review saved setup" : "Create a treasury"}</Link>
         </section>
         <section className="treasury-watch">
@@ -148,10 +149,9 @@ export function TreasuryChoices({ saved, busy, onFind }: { saved: boolean; busy:
         </section>
         <section className="treasury-watch">
           <h2>Watch an existing address</h2>
-          <p>Look up a treasury’s balance or the owner and releaser of a Uniswap fee jar.</p>
+          <p>Inspect public balances and contract details with read-only access.</p>
           <Link className="workspace-secondary" href="/workspace?setup=connect">Watch an address</Link>
         </section>
-      </div>
     </div>
   </>;
 }

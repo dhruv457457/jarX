@@ -172,9 +172,9 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
           .map(id=><option key={id} value={id}>{networks[id]}</option>)}</select></label>
         <label>Public address<input name="address" required pattern="0x[0-9a-fA-F]{40}" placeholder="0x…" autoComplete="off" spellCheck={false} /></label>
         <button className="workspace-primary" disabled={busy}>Check and save address</button></form>{status}</section>{sources}
-    </> : proof ? <CreatedTreasury proof={proof}>
+    </> : proof ? <CreatedTreasury proof={proof}
+      overview={<TreasuryOperations owner={owner} revision={settlementVersion} onChecked={refreshSettlement} />}>
       {status}
-      <TreasuryOperations owner={owner} revision={settlementVersion} onChecked={refreshSettlement} />
       <section className="source-workbench" aria-labelledby="source-workbench-title">
         <div className="vault-head"><div><h2 id="source-workbench-title">Swap and collect a fee</h2>
             <p>Get a quote on any card. 1Shot switches to that network when you review the swap.</p></div>

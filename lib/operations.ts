@@ -1,6 +1,7 @@
 import { formatUnits, type Address } from "viem";
 import { buyerReview, checkBuyer } from "./buyer";
 import { refreshDelivery } from "./delivery";
+import { pendingDeliveryStates } from "./delivery-types";
 import { readSettlement } from "./settlement";
 import { swapVenues } from "./swap-types";
 import { runTreasuryCheck } from "./treasury-agent";
@@ -11,7 +12,6 @@ import {
 
 export const historyDays = 30;
 export const usdcLabel = (units: string) => formatUnits(BigInt(units),6) + " test USDC";
-const isPending = (state: string) => ["source_pending","waiting_attestation","ready_to_mint","destination_pending"].includes(state);
 
 export async function readOperations(proof: TreasuryProof) {
   const owner = proof.collector;
@@ -29,7 +29,8 @@ export async function readOperations(proof: TreasuryProof) {
   ]);
   const {rule,decision} = agent;
   const lastDelivery = deliveries[0] ?? null;
-  const pending = deliveries.find(delivery=>isPending(delivery.state)) ?? null;
+  const lastDelivered = deliveries.find(delivery=>delivery.state==="delivered") ?? null;
+  const pending = deliveries.find(delivery=>pendingDeliveryStates.includes(delivery.state)) ?? null;
   const basketState = basket && snapshot?.total === basket.total ? basket : null;
   const payoutNext = !rule ? "Set a payout rule to choose a minimum, limit and destination."
     : !rule.enabled ? "Monitoring is paused."
@@ -53,7 +54,7 @@ export async function readOperations(proof: TreasuryProof) {
       ? `${usdcLabel(lastDelivery.received)} reached the destination in the latest delivery.`
       : "There is no verified delivery in progress.";
 
-  return {day,fees,latest,snapshot,basket:basketState,decision,lastDelivery,pending,payoutNext,basketNext,deliveryNext};
+  return {day,fees,latest,snapshot,basket:basketState,decision,lastDelivery,lastDelivered,pending,payoutNext,basketNext,deliveryNext};
 }
 
 export type Operations = Awaited<ReturnType<typeof readOperations>>;
@@ -63,7 +64,7 @@ export type Operations = Awaited<ReturnType<typeof readOperations>>;
 export async function runOperationsChecks(proof: TreasuryProof, trackDelivery: boolean) {
   const owner = proof.collector;
   const [agent,deliveries] = await Promise.all([treasuryAgent(owner),trackDelivery ? deliveryHistory(owner) : []]);
-  const pending = deliveries.find(delivery=>isPending(delivery.state));
+  const pending = deliveries.find(delivery=>pendingDeliveryStates.includes(delivery.state));
   const checks = [
     {label:"Basket buyer",run:async()=>saveBuyerReview(owner,buyerReview(await checkBuyer(proof)))},
     ...(agent.rule?.enabled ? [{label:"Payout rule",run:()=>runTreasuryCheck(proof)}] : []),

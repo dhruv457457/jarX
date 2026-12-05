@@ -213,7 +213,12 @@ html:has(.wallet-dialog[open]) {
   gap: 1.5rem;
 }
 
-.treasury-entry-options { display: grid; gap: 1rem; }
+.treasury-entry-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr));
+  gap: 1rem;
+}
+.treasury-entry-options > section { display: grid; align-content: start; grid-template-rows: auto 1fr auto; }
 
 .treasury-intro, .routing-panel, .treasury-review, .treasury-watch, .workspace-panel {
   padding: clamp(1.1rem, 2.4vw, 1.75rem);
@@ -624,6 +629,57 @@ html:has(.wallet-dialog[open]) {
   display: grid;
   gap: 1rem;
   margin-block: 1.75rem;
+}
+.dashboard-summary, .dashboard-ledger {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(0,1.7fr);
+  gap: 1rem;
+}
+.dashboard-vault, .dashboard-holdings {
+  padding: clamp(1rem,2.4vw,1.7rem);
+  border: 1px solid var(--treasury-rule);
+  border-radius: 14px;
+  min-width: 0;
+}
+.dashboard-vault {
+  display: grid;
+  justify-items: start;
+  align-content: space-between;
+  gap: 1rem;
+  background: linear-gradient(120deg,#272619,var(--treasury-raised) 78%);
+}
+.dashboard-holdings { background: var(--treasury-raised); }
+.treasury-operations .dashboard-amount {
+  color: var(--treasury-text);
+  font-size: clamp(1.8rem,4vw,3.25rem);
+  line-height: 1.15;
+  letter-spacing: -.045em;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.dashboard-amount span { font-size: 1rem; font-weight: 500; letter-spacing: normal; }
+.dashboard-summary h3, .dashboard-ledger h3 { margin: 0; }
+.dashboard-summary p, .dashboard-ledger p { margin-block: .35rem 0; }
+.dashboard-ledger { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.dashboard-ledger > section { margin: 0; min-width: 0; }
+.dashboard-rows { list-style: none; padding: 0; margin: .85rem 0 0; }
+.dashboard-rows > :is(div,li) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .15rem 1rem;
+  padding-block: .65rem;
+  border-top: 1px solid var(--treasury-rule);
+}
+.dashboard-rows :is(dd,small) { margin: 0; }
+.dashboard-rows :is(dd span,small) { display: block; }
+.dashboard-rows dd, .dashboard-rows a { overflow-wrap: anywhere; }
+.dashboard-rows small { color: var(--treasury-secondary); font-size: .8rem; }
+.dashboard-recap { margin: 0; }
+#dashboard-transfers, #routing-title, #source-workbench-title, #operations-agents-title { scroll-margin-block-start: 1.5rem; }
+@media (max-width: 760px) {
+  .dashboard-summary,.dashboard-ledger { grid-template-columns: minmax(0,1fr); }
 }
 .operations-heading, .operations-chart-head {
   display: flex;
