@@ -52,19 +52,27 @@ export function bridgeEconomics(input: {
   };
 }
 
+export function settlementQuoteExpired(position:SettlementPosition,now = Date.now()) {
+  return position.expiresAt !== null && now >= position.expiresAt;
+}
+
 export function settlementState(position: SettlementPosition, now = Date.now()): SettlementState {
-  return position.expiresAt !== null && now >= position.expiresAt ? "unavailable" : position.state;
+  return settlementQuoteExpired(position,now) ? "unavailable" : position.state;
 }
 
 export const settlementNetworks = {base:"Base Sepolia",ethereum:"Ethereum Sepolia",arc:"Arc Testnet"} as const;
 
 export function settlementReason(position: SettlementPosition, now = Date.now()) {
-  return position.expiresAt !== null && now >= position.expiresAt
+  return settlementQuoteExpired(position,now)
     ? "This quote expired. Refresh the comparison for current terms." : position.reason;
+}
+
+export function reviewableVaultCredit(position:SettlementPosition,now = Date.now()) {
+  return settlementState(position,now)==="review" ? position.minimum : null;
 }
 
 export function estimatedIncoming(decision: SettlementDecision, now = Date.now()) {
   const eligible = decision.positions.filter(position => !position.wallet &&
-    settlementState(position,now) === "review" && position.expected !== null);
+    reviewableVaultCredit(position,now) !== null && position.expected !== null);
   return eligible.length ? String(eligible.reduce((sum,position) => sum+BigInt(position.expected!),0n)) : null;
 }

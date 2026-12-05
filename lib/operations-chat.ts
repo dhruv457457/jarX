@@ -4,7 +4,7 @@ import { deliveryRoutes } from "./delivery-types";
 import { usdcLabel, type Operations } from "./operations";
 import { feeAsset, swapVenue } from "./swap-types";
 import { compareSettlement, previewSettlementAmount } from "./settlement-coordinator";
-import { settlementNetworks, settlementReason, settlementState, type SettlementNetwork } from "./settlement-decision";
+import { reviewableVaultCredit, settlementNetworks, settlementQuoteExpired, settlementReason, settlementState, type SettlementNetwork } from "./settlement-decision";
 import type { TreasuryProof } from "./treasury-types";
 import { deliveryHistory, reserveChatCall, settlementComparison } from "./workspace-store";
 
@@ -119,10 +119,16 @@ export async function answerOperations(question:string,prior:unknown,proof:Treas
       const detailLink = {label:"Open settlement comparison",href:"#settlement-comparison"};
       const metadata = {topic,context,source:"Settlement comparison" as const,decisionId:decision.id,checkedAt:decision.checkedAt};
       if (!position) {
-        const amounts = relevant.map(row=>`${settlementNetworks[row.network]} ${row.asset} (${row.holding.toLowerCase()}) · ${settlementState(row)}`);
+        const ready = relevant.filter(row=>settlementState(row)==="review");
+        const waiting = relevant.filter(row=>settlementState(row)==="waiting");
+        const readyNetworks = [...new Set(ready.map(row=>settlementNetworks[row.network]))];
+        const summary = ready.length
+          ? `${ready.length} ${ready.length===1 ? "route is" : "routes are"} ready to review on ${new Intl.ListFormat("en").format(readyNetworks)}.`
+          : "There are no routes ready for review.";
         return {...metadata,links:[detailLink],text:execute
           ? "Choose the exact position in the comparison before opening a wallet review."
-          : amounts.length ? "Here’s where the routes stand. "+amounts.join(". ")+". Which position should I explain?"
+          : relevant.length ? summary+(waiting.length ? ` ${waiting.length} ${waiting.length===1 ? "position is" : "positions are"} waiting.` : "")+
+            " Which position should I explain?"
           : "There’s no supported settlement position for that network."};
       }
       const proposed = /\b(?:send|convert|deliver|bridge|settle)\s+(\d{1,9}(?:\.\d{1,6})?)(?!\d|[.,]\d)/i.exec(question)?.[1]
@@ -131,14 +137,17 @@ export async function answerOperations(question:string,prior:unknown,proof:Treas
       const links = [detailLink];
       const nextContext = {...context,network:position.network,position:position.id,amount:proposed};
       if (!quote) return {...metadata,context:nextContext,links,text:"Choose a positive amount within the available wallet balance to preview this route."};
-      const minimum = quote.minimum===null || quote.expiresAt!==null && Date.now()>=quote.expiresAt ? ""
-        : ` Minimum projected Base vault credit is ${usdcLabel(quote.minimum)}.`;
-      const buyer = quote.buyer?.resale != null && quote.buyer.price != null && settlementState(quote)!=="unavailable"
-        ? ` The buyer estimates ${usdcLabel(quote.buyer.resale)} in resale proceeds against a ${usdcLabel(quote.buyer.price)} price`+
-          (quote.buyer.gas===null ? "." : ` plus ${usdcLabel(quote.buyer.gas)} in network costs.`) : "";
+      const credit = reviewableVaultCredit(quote);
+      const minimum = credit===null || quote.buyer ? "" : ` The quoted minimum is ${usdcLabel(credit)} if you settle this amount.`;
+      const buyer = quote.buyer && !settlementQuoteExpired(quote) ? quote.buyer : undefined;
+      const buyerCosts = buyer?.resale != null && buyer.price != null
+        ? ` The buyer estimates ${usdcLabel(buyer.resale)} in resale proceeds against a ${usdcLabel(buyer.price)} price`+
+          (buyer.gas===null ? "." : ` plus ${usdcLabel(buyer.gas)} in network costs.`) : "";
+      const basketPayout = buyer && quote.minimum!==null
+        ? ` The vault would receive ${usdcLabel(quote.minimum)} if someone buys the basket.` : "";
       return {...metadata,context:nextContext,position:position.id,links,text:
         (proposed ? `For a preview of ${proposed} test ${position.asset}, `+
-          settlementReason(quote).replace(/^./,letter=>letter.toLowerCase()) : settlementReason(quote))+minimum+buyer+
+          settlementReason(quote).replace(/^./,letter=>letter.toLowerCase()) : settlementReason(quote))+minimum+buyerCosts+basketPayout+
           (execute ? " Open this comparison to review the route before signing." : "")};
     }
   }
@@ -191,7 +200,9 @@ async function readAnswer(context:ChatContext,operations:Operations,owner?:Addre
         basket?.gasCost != null ? `The last buyer check estimated ${usdcLabel(basket.gasCost)} in network costs.` : "",
       ].filter(Boolean).join(" "),links:[{label:"Open the fee basket",href:"#jar-settlement-title"}]};
     case "payout":
-      return {topic,text:network && network!=="base" ? `The payout vault is on Base Sepolia. ${claimable}` : claimable+" "+payoutNext,
+      return {topic,text:network && network!=="base" ? `The payout vault is on Base Sepolia. ${claimable}`
+        : snapshot?.vaultBalance==="0" ? claimable+" Fees become claimable after a basket payment or USDC delivery reaches the vault."
+        : claimable+" "+payoutNext,
         links:[{label:"Open payout controls",href:"#vault-balance-title"}]};
     case "delivery": {
       const selectedRoute = network==="arc" ? "arc-base" : network==="ethereum" ? "ethereum-base" : "base-ethereum";

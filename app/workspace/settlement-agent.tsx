@@ -4,7 +4,7 @@ import { ArrowRight, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { formatUnits, type Address } from "viem";
 import {
-  estimatedIncoming, settlementNetworks, settlementReason, settlementState,
+  estimatedIncoming, reviewableVaultCredit, settlementNetworks, settlementQuoteExpired, settlementReason, settlementState,
   type SettlementDecision, type SettlementPosition,
 } from "../../lib/settlement-decision";
 import { OperationsChat } from "./operations-chat";
@@ -13,7 +13,7 @@ import styles from "./settlement-agent.module.css";
 const endpoint = "/api/workspace/settlement-comparison";
 const labels = {review:"Review",waiting:"Waiting",unavailable:"Unavailable",empty:"No balance"} as const;
 const usdc = (amount:string|null|undefined) => amount == null ? "—" : `${formatUnits(BigInt(amount),6)} test USDC`;
-const time = (seconds:number) => new Date(seconds).toLocaleString(undefined,{dateStyle:"short",timeStyle:"short"});
+const time = (milliseconds:number) => new Date(milliseconds).toLocaleString(undefined,{dateStyle:"short",timeStyle:"short"});
 
 export function SettlementAgent({owner,vault,claimable,active,chatAnchor,onReview}:{
   owner:Address; vault:Address; claimable?:string; active:boolean; chatAnchor:boolean;
@@ -100,12 +100,16 @@ export function SettlementAgent({owner,vault,claimable,active,chatAnchor,onRevie
     }
   }
 
-  const staleSelection = selected && selected.expiresAt!==null && selected.expiresAt<=now;
+  const projected = decision ? estimatedIncoming(decision,now) : null;
+  const staleSelection = selected && settlementQuoteExpired(selected,now);
+  const reviewable = selected && reviewableVaultCredit(selected,now)!==null;
   return <section className={styles.agent} aria-labelledby="settlement-comparison">
     <dl className={styles.metrics}>
       <div><dt>Available to claim</dt><dd>{usdc(latestBalance)}</dd><a href="#vault-balance-title">Open payout vault <ArrowRight size={13}/></a></div>
-      <div><dt>Estimated incoming USDC</dt><dd>{usdc(decision ? estimatedIncoming(decision,now) : null)}</dd>
-        <small>From positions ready for review. Wallet amounts are chosen separately.</small></div>
+      <div><dt>Projected jar proceeds</dt>
+        <dd data-empty={projected===null}>{projected===null
+          ? decision ? "No jar routes ready" : "Check routes for an estimate" : usdc(projected)}</dd>
+        <small>Wallet quotes are shown per route. Choose a wallet amount in review.</small></div>
     </dl>
     <div className={styles.heading}>
       <div><h2 id="settlement-comparison">Settlement comparison</h2>
@@ -130,16 +134,17 @@ export function SettlementAgent({owner,vault,claimable,active,chatAnchor,onRevie
         {decision && <>
           <div className={styles.positions}>
             <table>
-              <thead><tr><th scope="col">Position</th><th scope="col">Action</th><th scope="col">Minimum vault credit</th><th scope="col">Status</th></tr></thead>
+              <thead><tr><th scope="col">Position</th><th scope="col">Route</th><th scope="col">Minimum if settled</th><th scope="col">Status</th></tr></thead>
               <tbody>{positions.map(position=>{
                 const state = settlementState(position,now);
                 return <tr key={position.id} data-selected={selected?.id===position.id}>
-                  <th scope="row"><button type="button" onClick={()=>setSelection(position.id)} aria-pressed={selected?.id===position.id}>
-                    {settlementNetworks[position.network]} · {position.asset}<small>{position.holding}</small>
+                  <th scope="row"><button className={styles.position} type="button" onClick={()=>setSelection(position.id)} aria-pressed={selected?.id===position.id}>
+                    <span>{settlementNetworks[position.network]} · {position.asset}</span>
+                    <small>{position.wallet ? "Wallet preview" : position.holding}</small>
                   </button></th>
                   <td>{position.action}</td>
-                  <td>{usdc(state==="unavailable" && position.expiresAt!==null && position.expiresAt<=now ? null : position.minimum)}</td>
-                  <td><span className={styles.state} data-state={state}>{labels[state]}</span></td>
+                  <td>{usdc(reviewableVaultCredit(position,now))}</td>
+                  <td><span className={styles.state} data-state={state}>{settlementQuoteExpired(position,now) ? "Quote expired" : labels[state]}</span></td>
                 </tr>;
               })}</tbody>
             </table>
@@ -147,18 +152,25 @@ export function SettlementAgent({owner,vault,claimable,active,chatAnchor,onRevie
           {selected && <article className={styles.details} aria-label="Selected settlement position">
             <h3>{settlementNetworks[selected.network]} · {selected.asset}</h3>
             <p>{settlementReason(selected,now)}</p>
-            {selected.wallet && selected.amount !== null && <small>Wallet preview uses {formatUnits(BigInt(selected.amount),selected.decimals)} test {selected.asset}. Choose the settlement amount in the wallet flow.</small>}
-            <dl className={styles.costs}>
-              <div><dt>Expected vault credit</dt><dd>{usdc(staleSelection ? null : selected.expected)}</dd></div>
-              <div><dt>Circle fee cap</dt><dd>{usdc(staleSelection ? null : selected.circleCap)}</dd></div>
-              <div><dt>Est. source gas</dt><dd>{usdc(staleSelection ? null : selected.sourceCost)}</dd></div>
-              <div><dt>Minimum net after source gas</dt><dd>{usdc(staleSelection ? null : selected.net)}</dd></div>
-            </dl>
-            {selected.buyer && !staleSelection && <p>Buyer pays {usdc(selected.buyer.price)}. Buffered resale value {usdc(selected.buyer.resale)}. Buyer gas {usdc(selected.buyer.gas)}.</p>}
-            <p className={styles.wait}>Wait · retain this position and check again when fees or route costs change.</p>
+            {selected.wallet && selected.amount !== null && selected.amount!=="0" &&
+              <small>Quote based on {formatUnits(BigInt(selected.amount),selected.decimals)} test {selected.asset} in your wallet.</small>}
+            {!staleSelection && (selected.buyer ? <dl className={styles.costs}>
+              <div><dt>Vault receives if sold</dt><dd>{usdc(selected.minimum)}</dd></div>
+              <div><dt>Buyer pays</dt><dd>{usdc(selected.buyer.price)}</dd></div>
+              <div><dt>Buyer’s resale estimate</dt><dd>{usdc(selected.buyer.resale)}</dd></div>
+              <div><dt>Buyer’s estimated gas</dt><dd>{usdc(selected.buyer.gas)}</dd></div>
+            </dl> : (reviewable || selected.circleCap!==null || selected.sourceCost!==null) && <dl className={styles.costs}>
+              {reviewable && <div><dt>Expected vault credit</dt><dd>{usdc(selected.expected)}</dd></div>}
+              <div><dt>Circle fee cap</dt><dd>{usdc(selected.circleCap)}</dd></div>
+              <div><dt>Estimated source gas</dt><dd>{usdc(selected.sourceCost)}</dd></div>
+              {reviewable && <div><dt>Minimum net after source gas</dt><dd>{usdc(selected.net)}</dd></div>}
+            </dl>)}
+            {settlementState(selected,now)==="waiting" && <p className={styles.wait}>{selected.buyer
+              ? "Check again after the jar receives more fees or the sale price changes."
+              : "Check again when the balance grows or route costs fall."}</p>}
             {selected.block && <small>Source block {selected.block}</small>}
             <div className={styles.actions}>
-              {settlementState(selected,now)==="review" && <button className="workspace-secondary" type="button"
+              {reviewable && <button className="workspace-secondary" type="button"
                 onClick={()=>onReview(selected)}>Open {selected.asset==="Basket" ? "basket sale" : "route"} review <ArrowRight size={13}/></button>}
             </div>
           </article>}

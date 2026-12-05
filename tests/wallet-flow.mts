@@ -571,8 +571,13 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   await openSection("Agents");
   await expect(page.getByRole("heading",{name:"Settlement comparison"})).toBeVisible();
+  await expect(page.getByText("Projected jar proceeds",{exact:true})).toBeVisible();
   await page.getByRole("button",{name:"Check routes"}).click();
-  await expect(page.getByRole("rowheader",{name:/Base Sepolia · Basket/})).toBeVisible({timeout:35_000});
+  const basketPosition = page.getByRole("rowheader",{name:/Base Sepolia · Basket/});
+  await expect(basketPosition).toBeVisible({timeout:35_000});
+  const assetLabel = await basketPosition.getByText("Base Sepolia · Basket",{exact:true}).boundingBox();
+  const custodyLabel = await basketPosition.getByText("Fee jar",{exact:true}).boundingBox();
+  assert.ok(assetLabel && custodyLabel && custodyLabel.y>=assetLabel.y+assetLabel.height);
   await page.getByRole("button",{name:"Ask Rex"}).click();
   await page.getByRole("textbox",{name:"Ask about your treasury"}).fill("hi");
   await page.getByRole("button",{name:"Send",exact:true}).click();
