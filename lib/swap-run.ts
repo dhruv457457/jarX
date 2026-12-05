@@ -8,20 +8,20 @@ import { estimateBaseFees } from "./base-cost";
 import { buyerReview, checkBuyer } from "./buyer";
 import { buyBasket } from "./buyer-execution";
 import { permit2, permitAbi, quoteRecordingSwap, recordingCredit, recordingFactory, recordingFactoryAbi,
-  recordingFee, recordingPoolFee, recordingSwap, recordingTokenNames } from "./recording-pools";
+  recordingDollar, recordingFee, recordingPoolFee, recordingSwap, recordingTokenNames } from "./recording-pools";
 import { swapRouter } from "./swap-types";
 import { recordingSwapCount, type RunPlan, type SwapRun } from "./swap-run-types";
 import { baseClient, SetupNotice } from "./treasury-chain";
 import { baseTestId, testUsdc, type TreasuryProof } from "./treasury-types";
 import { saveBuyerReview, withSwapRunLock } from "./workspace-store";
 
-const swapGasLimit = 300_000n;
+const swapGasLimit = 400_000n;
 const buyerGasCap = parseEther("0.002");
 const swapGasCap = parseEther("0.01");
 
 export function recordingConfig(owner: Address) {
   const {JARX_RECORDING_OWNER, JARX_RECORDING_TRADER_KEY, JARX_RECORDING_BUYER_KEY, JARX_RECORDING_TOKENS,
-    JARX_RECORDING_USDC_PER_SWAP} = process.env;
+    JARX_RECORDING_USDC_PER_SWAP, JARX_RECORDING_INPUT_TOKEN} = process.env;
   if (JARX_RECORDING_OWNER?.toLowerCase() !== owner.toLowerCase() || !JARX_RECORDING_TRADER_KEY ||
       !JARX_RECORDING_BUYER_KEY || !JARX_RECORDING_TOKENS || !JARX_RECORDING_USDC_PER_SWAP) return null;
   const tokens = JARX_RECORDING_TOKENS.split(",").map(value=>value.trim());
@@ -29,12 +29,15 @@ export function recordingConfig(owner: Address) {
       isAddressEqual(tokens[0] as Address,tokens[1] as Address) ||
       !/^\d{1,3}(\.\d{1,6})?$/.test(JARX_RECORDING_USDC_PER_SWAP) ||
       !isHash(JARX_RECORDING_TRADER_KEY) || !isHash(JARX_RECORDING_BUYER_KEY)) return null;
+  if (JARX_RECORDING_INPUT_TOKEN && !isAddress(JARX_RECORDING_INPUT_TOKEN,{strict:false})) return null;
+  const input = JARX_RECORDING_INPUT_TOKEN ? getAddressToken(JARX_RECORDING_INPUT_TOKEN) : testUsdc;
+  if (tokens.some(token=>isAddressEqual(token as Address,input) || isAddressEqual(token as Address,testUsdc))) return null;
   const amount = parseUnits(JARX_RECORDING_USDC_PER_SWAP,6);
   const trader = privateKeyToAccount(JARX_RECORDING_TRADER_KEY);
   const buyer = privateKeyToAccount(JARX_RECORDING_BUYER_KEY);
   if (!recordingFee(amount) || isAddressEqual(buyer.address,trader.address) ||
       isAddressEqual(buyer.address,owner) || isAddressEqual(trader.address,owner)) return null;
-  return {trader,buyer,amount,tokens:tokens.map(getAddressToken)};
+  return {trader,buyer,amount,input,tokens:tokens.map(getAddressToken)};
 }
 
 function getAddressToken(token: string) { return getAddress(token.toLowerCase()); }
@@ -44,14 +47,15 @@ export async function planSwapRun(config: Config, proof: TreasuryProof): Promise
   const client = baseClient();
   const chain = await client.getChainId();
   if (chain !== baseTestId || proof.chainId !== baseTestId) throw new SetupNotice("Switch the recording RPC to Base Sepolia.");
-  const trader = config.trader.address, buyer = config.buyer.address, {amount} = config;
+  const trader = config.trader.address, buyer = config.buyer.address, {amount,input} = config;
+  const separateFee = !isAddressEqual(input,testUsdc);
   const gross = amount * BigInt(recordingSwapCount);
   const fee = recordingFee(amount);
-  const [block, pools, review, balance, eth, buyerEth, usdcAllowance, permitAllowance] = await Promise.all([
+  const [block, pools, review, eth, buyerEth, funds] = await Promise.all([
     client.getBlock(),
     Promise.all(config.tokens.map(async (token,index)=>{
       const [address,symbol,decimals] = await Promise.all([
-        client.readContract({address:recordingFactory,abi:recordingFactoryAbi,functionName:"getPool",args:[testUsdc,token,recordingPoolFee]}),
+        client.readContract({address:recordingFactory,abi:recordingFactoryAbi,functionName:"getPool",args:[input,token,recordingPoolFee]}),
         client.readContract({address:token,abi:erc20Abi,functionName:"symbol"}),
         client.readContract({address:token,abi:erc20Abi,functionName:"decimals"}),
       ]);
@@ -59,15 +63,29 @@ export async function planSwapRun(config: Config, proof: TreasuryProof): Promise
       return {address,token,symbol};
     })),
     checkBuyer(proof,buyer,true),
-    client.readContract({address:testUsdc,abi:erc20Abi,functionName:"balanceOf",args:[trader]}),
     client.getBalance({address:trader}),
     client.getBalance({address:buyer}),
-    client.readContract({address:testUsdc,abi:erc20Abi,functionName:"allowance",args:[trader,permit2]}),
-    client.readContract({address:permit2,abi:permitAbi,functionName:"allowance",args:[trader,testUsdc,swapRouter]}),
+    Promise.all((separateFee ? [input,testUsdc] : [testUsdc]).map(async asset=>{
+      const [balance,allowance,permit,symbol,decimals] = await Promise.all([
+        client.readContract({address:asset,abi:erc20Abi,functionName:"balanceOf",args:[trader]}),
+        client.readContract({address:asset,abi:erc20Abi,functionName:"allowance",args:[trader,permit2]}),
+        client.readContract({address:permit2,abi:permitAbi,functionName:"allowance",args:[trader,asset,swapRouter]}),
+        client.readContract({address:asset,abi:erc20Abi,functionName:"symbol"}),
+        client.readContract({address:asset,abi:erc20Abi,functionName:"decimals"}),
+      ]);
+      const projectDollar = !isAddressEqual(asset,testUsdc);
+      if (decimals !== 6 || (projectDollar && symbol !== recordingDollar[1])) {
+        throw new SetupNotice("Verify the configured JarX Test Dollar.");
+      }
+      const required = projectDollar || !separateFee ? gross : fee*BigInt(recordingSwapCount);
+      return {balance,allowance,permit,required,label:projectDollar ? recordingDollar[1] : "Circle test USDC"};
+    })),
   ]);
-  if (balance < gross) throw new SetupNotice("Fund the recording trader with enough Base Sepolia test USDC for all ten swaps.");
-  if (usdcAllowance < gross || permitAllowance[0] < gross || BigInt(permitAllowance[1]) < block.timestamp+3600n) {
-    throw new SetupNotice("Refresh the recording trader’s scoped Permit2 allowance before starting.");
+  for (const {balance,allowance,permit,required,label} of funds) {
+    if (balance < required) throw new SetupNotice(`The recording trader needs ${formatUnits(required,6)} ${label}.`);
+    if (allowance < required || permit[0] < required || BigInt(permit[1]) < block.timestamp+3600n) {
+      throw new SetupNotice("Refresh the recording trader’s scoped Permit2 allowance for "+label+".");
+    }
   }
   const {snapshot} = review;
   if (snapshot.total === null || snapshot.payout === null || snapshot.nonce === null ||
@@ -86,10 +104,13 @@ export async function planSwapRun(config: Config, proof: TreasuryProof): Promise
     estimateBaseFees(client,block.number),
     Promise.all(pools.map(async pool=>{
       // A five-trade quote tests depth. The minimum below uses the projected marginal output of trade five.
-      const [four,five] = await Promise.all([4n,5n].map(count=>quoteRecordingSwap(client,pool,(amount-fee)*count,block.number)));
+      const net = separateFee ? amount : amount-fee;
+      const [four,five] = await Promise.all([4n,5n].map(count=>quoteRecordingSwap(client,pool,net*count,block.number,input)));
       const minimum = (five-four)*98n/100n;
       if (minimum <= 0n) throw new SetupNotice("One recording pool has insufficient test liquidity.");
-      await client.call({account:trader,to:swapRouter,data:recordingSwap(trader,proof.jar,pool,amount,minimum,block.timestamp+300n)});
+      const data = recordingSwap(trader,proof.jar,pool,amount,minimum,block.timestamp+300n,input);
+      const gas = await client.estimateGas({account:trader,to:swapRouter,data});
+      if (gas*12n/10n > swapGasLimit) throw new SetupNotice("A recording pool exceeds the per-swap gas budget.");
       return String(minimum);
     })),
   ]);
@@ -99,7 +120,8 @@ export async function planSwapRun(config: Config, proof: TreasuryProof): Promise
   }
   return {trader,buyer,jar:proof.jar,vault:proof.vault,pools,amount:String(amount),fee:String(fee),
     minimum:minima,price:String(price),payout:snapshot.payout,gasCap:String(swapGasCap),buyerGasCap:String(buyerGasCap),
-    releaseNonce:snapshot.nonce,estimatedGas:String(estimatedGas),buyerCost:String(buyerCost)};
+    releaseNonce:snapshot.nonce,estimatedGas:String(estimatedGas),buyerCost:String(buyerCost),
+    ...(separateFee ? {inputToken:input} : {})};
 }
 
 export function visibleSwapRun(run: SwapRun | null) {
@@ -176,7 +198,7 @@ export async function changeSwapRun(config: Config, proof: TreasuryProof, action
       }
       const head = await client.getBlockNumber({cacheTime:0});
       if (head <= receipt.blockNumber || (await client.getBlock({blockNumber:receipt.blockNumber})).hash !== receipt.blockHash) return run;
-      const trade = recordingCredit(receipt,config.trader.address,proof.jar,pool,amount,minimum);
+      const trade = recordingCredit(receipt,config.trader.address,proof.jar,pool,amount,minimum,run.plan.inputToken);
       delete run.pending;
       if (trade) {
         run.trades.push(trade);
@@ -191,7 +213,7 @@ export async function changeSwapRun(config: Config, proof: TreasuryProof, action
       return run;
     }
     const block = await client.getBlock();
-    const data = recordingSwap(config.trader.address,proof.jar,pool,amount,minimum,block.timestamp+300n);
+    const data = recordingSwap(config.trader.address,proof.jar,pool,amount,minimum,block.timestamp+300n,run.plan.inputToken);
     const [[fees,l1],gasEstimate,nonce] = await Promise.all([
       estimateBaseFees(client,block.number),
       client.estimateGas({account:config.trader.address,to:swapRouter,data}),
@@ -213,5 +235,5 @@ export async function changeSwapRun(config: Config, proof: TreasuryProof, action
 
 export function planKey(plan: RunPlan) {
   return JSON.stringify([plan.trader,plan.buyer,plan.jar,plan.vault,plan.pools.map(pool=>pool.address),plan.amount,
-    plan.minimum,plan.price,plan.payout,plan.releaseNonce,plan.gasCap,plan.buyerGasCap]);
+    plan.inputToken ?? testUsdc,plan.minimum,plan.price,plan.payout,plan.releaseNonce,plan.gasCap,plan.buyerGasCap]);
 }

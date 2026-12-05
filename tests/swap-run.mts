@@ -72,7 +72,7 @@ try {
   await test.setBalance({address:minter,value:parseEther("1")});
   const issuer = createWalletClient({account:minter,chain:baseSepolia,transport});
   await confirmed(await issuer.writeContract({address:testUsdc,abi:marketAbi,functionName:"configureMinter",args:[owner.address,10_000_000_000n]}));
-  await confirmed(await wallet.writeContract({address:testUsdc,abi:marketAbi,functionName:"mint",args:[trader.address,9_500_000_000n]}));
+  await confirmed(await wallet.writeContract({address:testUsdc,abi:marketAbi,functionName:"mint",args:[trader.address,10_000_000n]}));
   await confirmed(await wallet.writeContract({address:testUsdc,abi:marketAbi,functionName:"mint",args:[buyer.address,10_000_000n]}));
   const manifest = (await registry())!;
   await confirmed(await wallet.sendTransaction({to:manifest.collectorFactory.address,data:setupData}));
@@ -84,10 +84,12 @@ try {
   const env = {...process.env,JARX_RECORDING_OWNER:owner.address,JARX_RECORDING_USDC_PER_SWAP:"500",
     JARX_RECORDING_TRADER_KEY:traderKey,JARX_RECORDING_BUYER_KEY:buyerKey};
   const {stdout} = await promisify(execFile)(process.execPath,["--import","tsx","scripts/prepare-recording-pools.mts",
-    "--execute","--seed","2000","--max-gas-eth","0.05"],{env:{...env,JARX_DEPLOYMENTS_DIR:dir},timeout:180_000});
+    "--execute","--project-dollar","--seed","2000","--max-gas-eth","0.05"],{env:{...env,JARX_DEPLOYMENTS_DIR:dir},timeout:180_000});
   const tokens = stdout.match(/^JARX_RECORDING_TOKENS=(.+)$/m)?.[1].trim();
   assert.ok(tokens,"Two real V3 pool addresses were resolved from the factory.");
-  Object.assign(process.env,env,{JARX_RECORDING_TOKENS:tokens});
+  const input = stdout.match(/^JARX_RECORDING_INPUT_TOKEN=(.+)$/m)?.[1].trim();
+  assert.ok(input);
+  Object.assign(process.env,env,{JARX_RECORDING_TOKENS:tokens,JARX_RECORDING_INPUT_TOKEN:input});
   const config = recordingConfig(owner.address)!;
   assert.equal(recordingConfig(buyer.address),null);
   const plan = await planSwapRun(config,proof);

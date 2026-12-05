@@ -7,6 +7,7 @@ export type RunPlan = {
   trader: Address; buyer: Address; jar: Address; vault: Address; pools: RecordingPool[];
   amount: string; fee: string; minimum: string[]; price: string; payout: string;
   gasCap: string; buyerGasCap: string; releaseNonce: string; estimatedGas: string; buyerCost: string;
+  inputToken?: Address;
 };
 export type SwapRun = {
   id: string;

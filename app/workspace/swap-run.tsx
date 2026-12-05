@@ -82,8 +82,10 @@ export function SwapRunPanel({owner,visible,onCredit}: {owner:Address;visible:bo
     <p>Base Sepolia · Project-funded testnet swaps</p>
     {!enabled && <p>The recording trader, basket buyer, and pools need to be configured for this treasury.</p>}
     {enabled && !active && <button disabled={busy} onClick={()=>void submit("preview")}>{busy ? "Checking…" : "Review 10 swaps"}</button>}
+    {enabled && !active && <p><a className="treasury-link" href="#basket-sale">Review basket sale price</a></p>}
     {review && !active && <div className="desk-swap-run-review">
-      <p>{review.plan.pools.map(pool=>pool.symbol).join(" and ")} · 10 × {usdc(review.plan.amount)}</p>
+      <p>{review.plan.pools.map(pool=>pool.symbol).join(" and ")} · 10 × {review.plan.inputToken
+        ? formatUnits(BigInt(review.plan.amount),6) + " jxUSD" : usdc(review.plan.amount)}</p>
       <p>Minimum per trade {review.plan.pools.map((pool,index)=>
         formatUnits(BigInt(review.plan.minimum[index]),6)+" "+pool.symbol).join(" or ")}</p>
       <p>Expected fees {usdc(String(BigInt(review.plan.fee)*BigInt(recordingSwapCount)))}</p>

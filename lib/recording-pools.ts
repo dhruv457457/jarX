@@ -12,6 +12,7 @@ export const positionManager = "0x27F971cb582BF9E50F397e4d29a5C7A34f11faA2";
 export const permit2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3";
 export const recordingPoolFee = 500;
 export const recordingTokenNames = [["JarX Test PEPE","jxPEPE"],["JarX Test DOGE","jxDOGE"]] as const;
+export const recordingDollar = ["JarX Test Dollar","jxUSD"] as const;
 export const recordingFactoryAbi = parseAbi(["function getPool(address,address,uint24) view returns (address)"]);
 export const permitAbi = parseAbi([
   "function allowance(address owner,address token,address spender) view returns (uint160 amount,uint48 expiration,uint48 nonce)",
@@ -23,33 +24,41 @@ const quoteAbi = parseAbi([
 const routerAbi = parseAbi(["function execute(bytes commands,bytes[] inputs,uint256 deadline) payable"]);
 export const recordingFee = (amount: bigint) => amount * appFeeBps / 10_000n;
 
-export async function quoteRecordingSwap(client: ReturnType<typeof baseClient>, pool: RecordingPool, net: bigint, blockNumber: bigint) {
+export async function quoteRecordingSwap(client: ReturnType<typeof baseClient>, pool: RecordingPool, net: bigint, blockNumber: bigint,
+  inputToken = testUsdc) {
   const {result} = await client.simulateContract({address:swapQuoter,abi:quoteAbi,functionName:"quoteExactInputSingle",
-    args:[{tokenIn:testUsdc,tokenOut:pool.token,amountIn:net,fee:recordingPoolFee,sqrtPriceLimitX96:0n}],blockNumber});
+    args:[{tokenIn:inputToken,tokenOut:pool.token,amountIn:net,fee:recordingPoolFee,sqrtPriceLimitX96:0n}],blockNumber});
   return result[0];
 }
 
-export function recordingSwap(trader: Address, jar: Address, pool: RecordingPool, gross: bigint, minimum: bigint, deadline: bigint) {
+export function recordingSwap(trader: Address, jar: Address, pool: RecordingPool, gross: bigint, minimum: bigint, deadline: bigint,
+  inputToken = testUsdc) {
   const fee = recordingFee(gross);
-  return encodeFunctionData({abi:routerAbi,functionName:"execute",args:["0x020500",[
-    // Pull USDC via Permit2 into the router, pay the app fee, and swap the rest atomically.
-    encodeAbiParameters([{type:"address"},{type:"address"},{type:"uint160"}],[testUsdc,swapRouter,gross]),
+  const separateFee = !isAddressEqual(inputToken,testUsdc);
+  const pull = (asset:Address, amount:bigint) =>
+    encodeAbiParameters([{type:"address"},{type:"address"},{type:"uint160"}],[asset,swapRouter,amount]);
+  const net = separateFee ? gross : gross-fee;
+  return encodeFunctionData({abi:routerAbi,functionName:"execute",args:[separateFee ? "0x02050200" : "0x020500",[
+    pull(testUsdc,separateFee ? fee : gross),
     encodeAbiParameters([{type:"address"},{type:"address"},{type:"uint256"}],[testUsdc,jar,fee]),
+    ...(separateFee ? [pull(inputToken,gross)] : []),
     encodeAbiParameters([{type:"address"},{type:"uint256"},{type:"uint256"},{type:"bytes"},{type:"bool"}],
-      [trader,gross-fee,minimum,encodePacked(["address","uint24","address"],[testUsdc,recordingPoolFee,pool.token]),false]),
+      [trader,net,minimum,encodePacked(["address","uint24","address"],[inputToken,recordingPoolFee,pool.token]),false]),
   ],deadline]});
 }
 
-export function recordingCredit(receipt: TransactionReceipt, trader: Address, jar: Address, pool: RecordingPool, gross: bigint, minimum: bigint) {
+export function recordingCredit(receipt: TransactionReceipt, trader: Address, jar: Address, pool: RecordingPool, gross: bigint, minimum: bigint,
+  inputToken = testUsdc) {
   if (receipt.status !== "success" || !isAddressEqual(receipt.from,trader) || !receipt.to || !isAddressEqual(receipt.to,swapRouter)) return null;
   const fee = recordingFee(gross);
-  const inputIsToken0 = testUsdc.toLowerCase() < pool.token.toLowerCase();
+  const inputIsToken0 = inputToken.toLowerCase() < pool.token.toLowerCase();
+  const amountIn = isAddressEqual(inputToken,testUsdc) ? gross-fee : gross;
   const transfers = parseEventLogs({abi:erc20Abi,eventName:"Transfer",logs:receipt.logs,strict:true});
   const deposit = transfers.find(log=>isAddressEqual(log.address,testUsdc) && isAddressEqual(log.args.from,swapRouter) &&
     isAddressEqual(log.args.to,jar) && log.args.value === fee);
   const swap = parseEventLogs({abi:[poolSwapEvent],logs:receipt.logs,strict:true}).find(log=>
     isAddressEqual(log.address,pool.address) && isAddressEqual(log.args.sender,swapRouter) &&
-    isAddressEqual(log.args.recipient,trader) && (inputIsToken0 ? log.args.amount0 : log.args.amount1) === gross-fee);
+    isAddressEqual(log.args.recipient,trader) && (inputIsToken0 ? log.args.amount0 : log.args.amount1) === amountIn);
   if (!deposit || !swap || deposit.logIndex >= swap.logIndex) return null;
   const output = -(inputIsToken0 ? swap.args.amount1 : swap.args.amount0);
   if (output < minimum || !transfers.some(log=>isAddressEqual(log.address,pool.token) &&

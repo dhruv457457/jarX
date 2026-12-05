@@ -1,0 +1,23 @@
+{
+  "chainId": 84532,
+  "feeAsset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+  "inputToken": {
+    "symbol": "jxUSD",
+    "address": "0xbcA7aAFbc1b2d7389efFD21aD3A1d561bc8D8965",
+    "transaction": "0x0d0f310613b3dc7991a2f9b6860cf9ab91833107c0e7ed2a7a55ee1782a99123"
+  },
+  "pools": [
+    {
+      "address": "0x52E013C7ccAF40F9114470000a9C7Bde555EBA2a",
+      "token": "0xd8F103c8D5a803dDc073ED3b261fA2a18C8f6dE3",
+      "symbol": "jxPEPE",
+      "initialLiquidityTransaction": "0xbf389b521e6937d9d3509c4b02ce528304e9dd8e7ec2162341fb3609f9870fc0"
+    },
+    {
+      "address": "0x7C5Ed8dA3eE232CAa3962560531E380E901b292e",
+      "token": "0x286778a0803EAF3FA1A93af3c9df9db2745bDC4A",
+      "symbol": "jxDOGE",
+      "initialLiquidityTransaction": "0x2d4c11627e88459bb98ba92ae4e0c0b612618e19dde30dd9d71041d52a708bf1"
+    }
+  ]
+}
