@@ -1,13 +1,13 @@
 import {NextRequest,NextResponse} from "next/server";
 import {encodeFunctionData,getAddress,isAddress,isAddressEqual,isHash,zeroAddress,type Hex} from "viem";
-import {getDeliveryQuote,refreshDelivery} from "../../../../lib/delivery";
+import {attachConversionToDelivery,getDeliveryQuote,refreshDelivery} from "../../../../lib/delivery";
 import {deliveryCall,deliveryRoutes,messageTransmitter,transmitterAbi} from "../../../../lib/delivery-types";
 import {networkClient} from "../../../../lib/networks";
 import {requestOrigin,sessionOwner} from "../../../../lib/session-request";
 import {SetupNotice} from "../../../../lib/treasury-chain";
 import {arcWalletRpcUnavailable} from "../../../../lib/arc-relayer";
 import {runTreasuryCheck} from "../../../../lib/treasury-agent";
-import {deliveryHistory,workspaceState} from "../../../../lib/workspace-store";
+import {availableConversion,deliveryHistory,workspaceState} from "../../../../lib/workspace-store";
 
 const json = (data:unknown,status=200)=>NextResponse.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 function ownerFor(request:NextRequest) {
@@ -37,6 +37,10 @@ export async function POST(request:NextRequest) {
   const config = deliveryRoutes[route];
   const intoVault = route !== "base-ethereum";
   const body = await request.json().catch(()=>null);
+  const conversionHash:Hex|undefined = body?.conversionHash;
+  if (conversionHash !== undefined && (route !== "ethereum-base" || typeof conversionHash !== "string" || !isHash(conversionHash))) {
+    return json({error:"Choose a verified Ethereum conversion receipt."},400);
+  }
   try {
     const {job} = await workspaceState(owner);
     if (!job?.proof) return json({error:"Create or recover your Base Sepolia treasury first."},409);
@@ -45,15 +49,15 @@ export async function POST(request:NextRequest) {
         return json({error:"Enter a valid transaction hash."},400);
       }
       const {result,delivery} = await refreshDelivery(owner,body.sourceHash,body.destinationHash,route,intoVault ? job.proof.vault : undefined);
-      if (!result) {
-        if (body.action === "mint") return json({error:"This delivery is already confirmed."},409);
-        return json({state:delivery.state,delivery});
+      if (body.action === "track") {
+        const linked = conversionHash && delivery ? await attachConversionToDelivery(owner,delivery,conversionHash) : null;
+        return json({state:delivery?.state ?? result?.state,delivery:linked ?? delivery,
+          linkError:conversionHash && delivery && !linked ? "The burn is tracked. Its amount or receipt didn’t match an available conversion." : undefined});
       }
+      if (!result) return json({error:"This delivery is already confirmed."},409);
       if (result.state === "source_pending" || result.state === "source_failed") {
-        if (body.action === "mint") return json({error:"Wait for a confirmed source transfer."},409);
-        return json({state:result.state,delivery});
+        return json({error:"Wait for a confirmed source transfer."},409);
       }
-      if (body.action === "track") return json({state:delivery?.state??result.state,delivery});
       if (result.state !== "ready_to_mint" || delivery?.state !== "ready_to_mint") {
         return json({error:"Check the delivery status before submitting a destination transaction."},409);
       }
@@ -71,6 +75,9 @@ export async function POST(request:NextRequest) {
     }
     const recipient = getAddress(body.recipient);
     const amount = BigInt(body.amount);
+    if (conversionHash && (await availableConversion(owner,conversionHash))?.received !== body.amount) {
+      return json({error:"Choose the full verified conversion amount, or remove the conversion from this delivery."},409);
+    }
     const arc = route === "arc-base";
     const feeLimitBps = intoVault ? body.feeLimitBps : null;
     if (intoVault && (!isAddressEqual(recipient,job.proof.vault) || body.revision != null ||

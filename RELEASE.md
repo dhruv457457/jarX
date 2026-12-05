@@ -29,7 +29,9 @@ Use the testnets and the verified deployments in this repository. Have Base Sepo
 4. Select **Go to claim**, choose **Claim USDC** and approve an amount in 1Shot. Compare the vault balance before and after the claim and open the verified withdrawal receipt. **Daily recap** shows that UTC day’s verified swap fees by chain.
 5. For cross-chain delivery, open the Ethereum Sepolia or Arc route from **Balances by network**. Review the quote, approve the required allowance and sign the burn in 1Shot. **Pending deliveries** shows a recorded source burn while Circle settles it. Confirm the destination receipt and Base vault credit before calling the transfer complete.
 
-The README links a verified public Base swap, sale and claim, and a public Base-to-Ethereum delivery. Ethereum-to-Base still needs a live 1Shot-approved transfer and destination receipt. Arc-to-Base needs the same check once the 1Shot Arc gas estimator responds.
+The README links a verified public Base swap, sale and claim, and a public Base-to-Ethereum delivery. For Ethereum-to-Base, open **Activity → Delivery tracker → Ethereum → Base**. You can deliver test USDC already held on Ethereum Sepolia, or select **Use proceeds for delivery** on a verified Uniswap WETH conversion. JarX saves that conversion across devices. You can also recover it by its Ethereum transaction hash. Keep the full amount from the conversion selected to link its receipt to the verified Circle burn and Base mint. **Go to claim balance** opens the Base vault after the destination credit confirms. A live transfer still needs the collector’s 1Shot approval. [Circle Forwarding Service](https://developers.circle.com/cctp/concepts/forwarding-service)
+
+Arc-to-Base needs a live destination receipt once the 1Shot Arc gas estimator responds.
 
 ## Record a Base Sepolia swap run
 

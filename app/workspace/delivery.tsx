@@ -28,7 +28,7 @@ function remember(key:string,hash:Hex|null) {
 
 export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault,onReceiptChange,route="base-ethereum",suggestedAmount}: {
   owner:Address;proposal?:TreasuryDecision|null;historyRefresh:number;destinationVault?:Address;onReceiptChange?:()=>void;
-  route?:DeliveryRoute;suggestedAmount?:{amount:string};
+  route?:DeliveryRoute;suggestedAmount?:{amount:string;hash:Hex};
 }) {
   const {sendTreasuryTransaction} = useWallet();
   const config = deliveryRoutes[route];
@@ -36,6 +36,7 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
   const key = "jarx.delivery."+owner.toLowerCase()+(destinationVault ? "."+route : "");
   const [recipient,setRecipient] = useState((destinationVault ?? owner) as string);
   const [amount,setAmount] = useState("");
+  const [conversionHash,setConversionHash] = useState<Hex>();
   const [feeLimit,setFeeLimit] = useState("2");
   const [review,setReview] = useState<{recipient:Address;amount:bigint;quote:DeliveryQuote}|null>(null);
   const [revision,setRevision] = useState<number|null>(null);
@@ -49,11 +50,12 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
   const [trackError,setTrackError] = useState("");
   const [ping,setPing] = useState(0);
   const inFlight = useRef(false);
-  const recordedStates = useRef(new Map<string, DeliveryState>());
+  const recordedStates = useRef(new Map<string, string>());
 
   useEffect(()=>{
     if (suggestedAmount && !inFlight.current) {
       setAmount(formatUnits(BigInt(suggestedAmount.amount),6));
+      setConversionHash(suggestedAmount.hash);
       setReview(null);
       setApproval(null);
     }
@@ -102,16 +104,20 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
     return ()=>{controller.abort();clearInterval(interval);};
   },[request,historyRefresh]);
 
-  const storeResult = useCallback((result:{state:DeliveryState;delivery:DeliveryRecord|null},hash:Hex)=>{
+  const storeResult = useCallback((result:{state:DeliveryState;delivery:DeliveryRecord|null;linkError?:string},hash:Hex)=>{
     setState(result.state);
-    setTrackError("");
+    setTrackError(result.linkError ?? "");
     const saved = result.delivery;
     if (saved) setHistory(previous=>[saved,...previous.filter(row=>row.sourceHash.toLowerCase()!==saved.sourceHash.toLowerCase())]);
     if ((saved || result.state === "source_failed") && localHash(key)?.toLowerCase()===hash.toLowerCase()) remember(key,null);
+    if (saved?.conversionHash || result.linkError || result.state === "source_failed") {
+      remember(key+".conversion."+hash.toLowerCase(),null);
+    }
     if (saved?.state === "delivered" || saved?.state === "ready_to_mint") remember(key+".mint."+hash.toLowerCase(),null);
     const receiptKey = hash.toLowerCase();
-    if (saved && recordedStates.current.get(receiptKey) !== saved.state) {
-      recordedStates.current.set(receiptKey, saved.state);
+    const evidenceState = saved?.state + ":" + (saved?.conversionHash ?? "");
+    if (saved && recordedStates.current.get(receiptKey) !== evidenceState) {
+      recordedStates.current.set(receiptKey,evidenceState);
       onReceiptChange?.();
     }
   },[key,onReceiptChange]);
@@ -124,7 +130,9 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
     async function poll() {
       try {
         const destinationHash = localHash(key+".mint."+hash.toLowerCase());
-        const result = await request({action:"track",sourceHash:hash,...(destinationHash ? {destinationHash} : {})},controller.signal);
+        const conversion = localHash(key+".conversion."+hash.toLowerCase());
+        const result = await request({action:"track",sourceHash:hash,...(destinationHash ? {destinationHash} : {}),
+          ...(conversion ? {conversionHash:conversion} : {})},controller.signal);
         if (controller.signal.aborted) return;
         storeResult(result,hash);
         if (result.state === "delivered" || result.state === "source_failed") return;
@@ -161,7 +169,7 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
         throw new Error("Enter a Circle fee limit from 0.01% to 100%.");
       }
       setReview(null);
-      const quote:DeliveryQuote = await request({action:"quote",recipient:destination,amount:String(units),revision,
+      const quote:DeliveryQuote = await request({action:"quote",recipient:destination,amount:String(units),revision,conversionHash,
         ...(destinationVault ? {feeLimitBps:Number(parseUnits(feeLimit,2))} : {})});
       setReview({recipient:destination,amount:units,quote});
       if (BigInt(quote.allowance) >= units) setApproval(null);
@@ -183,7 +191,7 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
       const unresolved = localHash(key);
       if (unresolved) { beginTracking(unresolved); throw new Error("Check the previous source transaction before sending another."); }
       const action = BigInt(quote.allowance) < amount ? "approve" : "burn";
-      const result = await request({action,recipient,amount:String(amount),maxFee:quote.maxFee,revision,
+      const result = await request({action,recipient,amount:String(amount),maxFee:quote.maxFee,revision,conversionHash,
         ...(destinationVault ? {feeLimitBps:Number(parseUnits(feeLimit,2))} : {})});
       const expected = deliveryCall(action,recipient,amount,BigInt(quote.maxFee),route);
       if (!isAddressEqual(result.to,expected.to) || result.data !== expected.data) {
@@ -191,7 +199,11 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
       }
       const hash = await sendTreasuryTransaction(owner,expected.to,expected.data,0n,config.sourceChain);
       if (action === "approve") setApproval(hash);
-      else { beginTracking(hash); setReview(null); setRevision(null); setAmount(""); }
+      else {
+        if (conversionHash) remember(key+".conversion."+hash.toLowerCase(),conversionHash);
+        beginTracking(hash);
+        setReview(null); setRevision(null); setAmount(""); setConversionHash(undefined);
+      }
     });
   }
 
@@ -202,8 +214,11 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
     if (!isHash(input)) { setError("Enter a valid transaction hash."); return; }
     await run(async ()=>{
       const hash = source ?? input;
-      const result = await request({action:"track",sourceHash:hash,...(source ? {destinationHash:input} : {})});
-      if (!source) beginTracking(hash);
+      const result = await request({action:"track",sourceHash:hash,...(source ? {destinationHash:input} : {conversionHash})});
+      if (!source) {
+        if (conversionHash && result.state === "source_pending") remember(key+".conversion."+hash.toLowerCase(),conversionHash);
+        beginTracking(hash);
+      }
       if (source && result.state === "destination_pending") remember(key+".mint."+hash.toLowerCase(),input);
       storeResult(result,hash);
     });
@@ -243,7 +258,7 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
         <div className="desk-route-fields">
           <label>Amount in test USDC
             <input id={titleId+"-amount"} name="amount" value={amount} inputMode="decimal" autoComplete="off"
-              onChange={event=>{setAmount(event.target.value);setReview(null);setApproval(null);}}
+              onChange={event=>{setAmount(event.target.value);setConversionHash(undefined);setReview(null);setApproval(null);}}
               disabled={busy} readOnly={revision!==null} required />
           </label>
           {destinationVault && <label>Maximum Circle fee (%)
@@ -251,6 +266,8 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
               onChange={event=>{setFeeLimit(event.target.value);setReview(null);}} />
           </label>}
         </div>
+        {conversionHash && <p>Using full proceeds from <a className="treasury-link" href={config.sourceExplorer+conversionHash}
+          target="_blank" rel="noreferrer">verified Uniswap conversion ↗</a></p>}
         <p>{!destinationVault && "Claim from the Base payout vault first if the fees are still there. "}1Shot shows any wallet transaction charges separately.</p>
         <div className="vault-actions">
           <button type="submit" className={review ? "workspace-secondary" : "workspace-primary"} disabled={busy}>{review ? "Refresh delivery quote" : "Get delivery quote"}</button>
@@ -288,6 +305,8 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
             </li>)}
           </ol>}
           <div className="vault-actions">
+            {selected?.conversionHash && <a className="treasury-link" href={config.sourceExplorer+selected.conversionHash}
+              target="_blank" rel="noreferrer">Conversion receipt ↗</a>}
             <a className="treasury-link" href={config.sourceExplorer+active} target="_blank" rel="noreferrer">Source receipt ↗</a>
             {selected?.destinationHash && <a className="treasury-link" href={config.destinationExplorer+selected.destinationHash} target="_blank" rel="noreferrer">Destination receipt ↗</a>}
             <button type="button" onClick={()=>setPing(value=>value+1)}>Refresh status</button>

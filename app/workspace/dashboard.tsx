@@ -110,7 +110,10 @@ export function DashboardActivity({ data }: { data: Dashboard }) {
         return <li key={route + record.sourceHash}>
           <span><a className="treasury-link" href={routeAnchors[route]}>{config.sourceName} → {config.destinationName}</a>
             <small>{deliveryStateLabel[record.state]}</small></span>
-          <span>{usdc(record.amount)}<small><a href={config.sourceExplorer + record.sourceHash} target="_blank" rel="noreferrer">Source receipt ↗</a></small></span>
+          <span>{usdc(record.amount)}<small>
+            {record.conversionHash && <><a href={config.sourceExplorer + record.conversionHash} target="_blank" rel="noreferrer">Conversion ↗</a>{" · "}</>}
+            <a href={config.sourceExplorer + record.sourceHash} target="_blank" rel="noreferrer">Source receipt ↗</a>
+          </small></span>
         </li>;
       })}</ul>}
       {transfers.count > transfers.records.length && <p>Showing the five latest updates. Open a route for its history.</p>}

@@ -66,6 +66,6 @@ export const deliveryStateLabel: Record<DeliveryState,string> = {
 };
 export type DeliveryRecord = {
   sourceHash:Hex; destinationHash:Hex|null; recipient:Address; amount:string;
-  maxFee:string; received:string|null; state:DeliveryState; updatedAt:string; route?:DeliveryRoute;
+  maxFee:string; received:string|null; state:DeliveryState; updatedAt:string; route?:DeliveryRoute; conversionHash?:Hex|null;
 };
 export type DeliveryQuote = {balance:string; allowance:string; estimatedFee:string; maxFee:string; expiresAt:number; walletBlocked?:boolean};

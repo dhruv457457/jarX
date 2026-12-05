@@ -5,6 +5,7 @@ import { useAnimate } from "motion/react-mini";
 import { LoadingGlass } from "./loading-glass";
 import { Activity, ArrowRight, BookOpen, GlassWater, ReceiptText, RotateCw, ShoppingBasket } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import type { Hex } from "viem";
 import { type DeliveryRoute } from "../../lib/delivery-types";
 import { swapVenues } from "../../lib/swap-types";
 import type { TreasuryDecision } from "../../lib/treasury-policy";
@@ -88,11 +89,11 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
   const [deliveryReview, setDeliveryReview] = useState<TreasuryDecision | null>(null);
   const [claimReview, setClaimReview] = useState<TreasuryDecision | null>(null);
   const [canReviewClaim, setCanReviewClaim] = useState(false);
-  const [converted, setConverted] = useState<{ amount: string }>();
+  const [converted, setConverted] = useState<{ amount: string; hash: Hex }>();
   const [savedRoute, setSavedRoute] = useState<DeliveryRoute>("base-ethereum");
   const refresh = useCallback(() => setRevision(value => value + 1), []);
   const swapRun = useSwapRun(proof.collector,refresh);
-  const onConverted = useCallback((amount: string) => { setConverted({ amount }); refresh(); }, [refresh]);
+  const onConverted = useCallback((amount: string, hash: Hex) => { setConverted({ amount, hash }); refresh(); }, [refresh]);
   const operations = useTreasuryOperations({ owner: proof.collector, revision, onChecked: refresh });
   const { data } = operations;
   const activeRoute = anchor.startsWith("arc-") ? "arc-base"
@@ -215,7 +216,8 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
           aria-current={id === activeRoute ? "page" : undefined}>{label}</a>)}
       </nav>
       {routes.map(({ id, section }) => <div id={section} key={id} hidden={id !== activeRoute} className="desk-delivery-route" data-motion-target>
-        {id === "ethereum-base" && <ConvertEthereumFees owner={proof.collector} onConverted={onConverted} />}
+        {id === "ethereum-base" && <ConvertEthereumFees owner={proof.collector} onConverted={onConverted}
+          refresh={revision} visible={view === "delivery" && activeRoute === id} />}
         <TreasuryDelivery owner={proof.collector} route={id} historyRefresh={revision}
           proposal={id === "base-ethereum" ? deliveryReview : undefined}
           destinationVault={id === "base-ethereum" ? undefined : proof.vault}

@@ -2,23 +2,25 @@
 
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import {formatEther,formatUnits,isAddressEqual,isHash,parseEther,parseUnits,type Address,type Hex} from "viem";
-import {conversionCall,conversionVenue,type ConversionQuote} from "../../lib/conversion-types";
+import {conversionCall,conversionVenue,type ConversionQuote,type ConversionReceipt} from "../../lib/conversion-types";
 import {useWallet} from "../wallet";
 
 type Pending = {hash:Hex;kind:"approve"|"convert";amount:string;minimum:string};
 const usdc = (amount:string|null) => amount===null ? "Unavailable" : formatUnits(BigInt(amount),6)+" test USDC";
 const explorer = conversionVenue.explorer+"/tx/";
 
-async function request(owner:Address,body:Record<string,unknown>,signal?:AbortSignal) {
+async function request(owner:Address,body?:Record<string,unknown>,signal?:AbortSignal) {
   const response = await fetch("/api/workspace/conversion",{
-    method:"POST",headers:{"Content-Type":"application/json","X-JarX-Account":owner},body:JSON.stringify(body),signal,
+    method:body ? "POST" : "GET",headers:{"Content-Type":"application/json","X-JarX-Account":owner},body:JSON.stringify(body),signal,
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error);
   return result;
 }
 
-export function ConvertEthereumFees({owner,onConverted}:{owner:Address;onConverted:(amount:string)=>void}) {
+export function ConvertEthereumFees({owner,onConverted,refresh,visible}:{
+  owner:Address;onConverted:(amount:string,hash:Hex)=>void;refresh:number;visible:boolean;
+}) {
   const {sendTreasuryTransaction} = useWallet();
   const key = "jarx.conversion."+owner.toLowerCase();
   const [amount,setAmount] = useState("");
@@ -29,6 +31,7 @@ export function ConvertEthereumFees({owner,onConverted}:{owner:Address;onConvert
   const [notice,setNotice] = useState("");
   const [receipt,setReceipt] = useState<Hex|null>(null);
   const [lastConversion,setLastConversion] = useState<Pending|null>(null);
+  const [saved,setSaved] = useState<ConversionReceipt|null>(null);
   const inFlight = useRef(false);
   const [pending,setPending] = useState<Pending|null>(() => {
     try {
@@ -45,6 +48,16 @@ export function ConvertEthereumFees({owner,onConverted}:{owner:Address;onConvert
     } catch { /* Receipt remains available in 1Shot. */ }
   },[key]);
   useEffect(()=>{
+    if (!visible) return;
+    const controller = new AbortController();
+    void request(owner,undefined,controller.signal).then(result=>{
+      if (!controller.signal.aborted) setSaved(result.conversion);
+    }).catch(()=>{
+      if (!controller.signal.aborted) setError("Couldn’t load your saved conversion. You can recover it by transaction hash.");
+    });
+    return ()=>controller.abort();
+  },[owner,refresh,visible]);
+  useEffect(()=>{
     if (!pending) return;
     const controller = new AbortController();
     let timer:ReturnType<typeof setTimeout>;
@@ -60,10 +73,9 @@ export function ConvertEthereumFees({owner,onConverted}:{owner:Address;onConvert
         if (result.status!=="confirmed") { setError("The transaction did not verify. Check its receipt before retrying."); return; }
         setError("");
         if (pending.kind==="approve") { setNotice("WETH approval confirmed. Refresh your conversion quote."); return; }
-        try { localStorage.setItem(key+".confirmed",JSON.stringify(pending)); } catch { /* Receipt remains available in 1Shot. */ }
-        setLastConversion(pending);
+        setSaved(result.evidence);
         setNotice(`Converted to ${usdc(result.received)}. Review the verified proceeds below to deliver them to your vault.`);
-        onConverted(result.received);
+        onConverted(result.received,pending.hash);
       } catch {
         if (!controller.signal.aborted) timer=setTimeout(poll,8000);
       }
@@ -72,17 +84,22 @@ export function ConvertEthereumFees({owner,onConverted}:{owner:Address;onConvert
     return ()=>{controller.abort();clearTimeout(timer);};
   },[pending,key,owner,onConverted]);
 
-  async function recover() {
-    if (!lastConversion || inFlight.current || pending) return;
+  async function recover(hash:Hex,legacy?:Pending) {
+    if (inFlight.current || pending) return;
     inFlight.current = true;
     setBusy(true);
     setError("");
     try {
-      const result = await request(owner,{action:"verify",...lastConversion});
+      const result = await request(owner,legacy ? {action:"verify",...legacy} : {action:"recover",hash});
       if (result.status!=="confirmed") throw new Error("The last conversion receipt could not be verified.");
-      setReceipt(lastConversion.hash);
-      setNotice(`Verified ${usdc(result.received)} from your last conversion. Check the wallet balance before delivery.`);
-      onConverted(result.received);
+      if (legacy) {
+        try { localStorage.removeItem(key+".confirmed"); } catch { /* Saved receipt remains available. */ }
+        setLastConversion(null);
+      }
+      setSaved(result.evidence);
+      setReceipt(hash);
+      setNotice(`Verified ${usdc(result.received)} from your conversion.`);
+      onConverted(result.received,hash);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Couldn’t verify the last conversion.");
     } finally {
@@ -159,8 +176,27 @@ export function ConvertEthereumFees({owner,onConverted}:{owner:Address;onConvert
         </button>}
       </div>
     </form>
-    {lastConversion && !pending && <button type="button" className="workspace-secondary" disabled={busy}
-      onClick={()=>void recover()}>Review last conversion</button>}
+    {saved && <div className="vault-actions">
+      <a className="treasury-link" href={explorer+saved.hash} target="_blank" rel="noreferrer">
+        Verified conversion · {usdc(saved.received)} ↗
+      </a>
+      <button type="button" disabled={busy || Boolean(pending)} onClick={()=>onConverted(saved.received,saved.hash)}>
+        Use proceeds for delivery
+      </button>
+    </div>}
+    {lastConversion && !saved && !pending && <button type="button" className="workspace-secondary" disabled={busy}
+      onClick={()=>void recover(lastConversion.hash,lastConversion)}>Review last conversion</button>}
+    <details className="contract-details"><summary>Recover a conversion</summary>
+      <form className="swap-recovery" onSubmit={event=>{
+        event.preventDefault();
+        const hash = String(new FormData(event.currentTarget).get("hash")??"").trim();
+        if (isHash(hash)) void recover(hash);
+        else setError("Enter a valid Ethereum transaction hash.");
+      }}>
+        <label>Conversion transaction hash <input name="hash" autoComplete="off" required /></label>
+        <button type="submit" disabled={busy || Boolean(pending)}>Check conversion receipt</button>
+      </form>
+    </details>
     {(pending || receipt) && <p><a className="treasury-link" href={explorer+(pending?.hash??receipt)} target="_blank" rel="noreferrer">
       {pending ? "Checking Ethereum receipt ↗" : "View Ethereum receipt ↗"}</a></p>}
     {notice && <p role="status">{notice}</p>}

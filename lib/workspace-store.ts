@@ -8,6 +8,7 @@ import type { BuyerReview } from "./buyer";
 import type { TreasuryDecision, TreasuryRule } from "./treasury-policy";
 import { pendingDeliveryStates, type DeliveryRecord, type DeliveryRoute } from "./delivery-types";
 import type { SwapRun } from "./swap-run-types";
+import type { ConversionReceipt } from "./conversion-types";
 
 const poolSlot = globalThis as typeof globalThis & { jarxPool?: Pool };
 function database() {
@@ -63,8 +64,42 @@ export async function withSwapRunLock<T>(owner: Address, trader: Address, work: 
 const scope = "(SELECT id FROM jarx.workspaces WHERE owner=$1)";
 const scopedJob = `workspace_id=${scope} AND chain_id=84532 AND config_version=1`;
 const deliveryColumns = `source_hash AS "sourceHash",destination_hash AS "destinationHash",recipient,amount::text,
-  max_fee::text AS "maxFee",received::text,state,route,updated_at AS "updatedAt",xmin::text AS "rowVersion"`;
+  max_fee::text AS "maxFee",received::text,state,route,conversion_hash AS "conversionHash",updated_at AS "updatedAt",xmin::text AS "rowVersion"`;
 type StoredDelivery = DeliveryRecord & {rowVersion:string};
+
+export async function recordConversion(owner:Address,receipt:ConversionReceipt) {
+  await database().query(`INSERT INTO jarx.conversion_receipts
+    (workspace_id,tx_hash,block_number,block_hash,tx_index,amount_in,received)
+    VALUES (${scope},$2,$3,$4,$5,$6,$7)
+    ON CONFLICT (workspace_id,tx_hash) DO UPDATE SET
+    block_number=excluded.block_number,block_hash=excluded.block_hash,tx_index=excluded.tx_index,
+    amount_in=excluded.amount_in,received=excluded.received`,
+    [owner.toLowerCase(),receipt.hash.toLowerCase(),receipt.block,receipt.blockHash.toLowerCase(),receipt.index,receipt.amount,receipt.received]);
+}
+
+export async function availableConversion(owner:Address,hash?:Hex,source?:Hex) {
+  const {rows:[row]} = await database().query<ConversionReceipt>(`SELECT tx_hash AS hash,block_number::text AS block,
+    block_hash AS "blockHash",tx_index AS index,amount_in::text AS amount,received::text
+    FROM jarx.conversion_receipts c WHERE workspace_id=${scope} AND ($2::text IS NULL OR tx_hash=$2)
+    AND NOT EXISTS (SELECT 1 FROM jarx.deliveries d WHERE d.workspace_id=c.workspace_id AND d.conversion_hash=c.tx_hash
+      AND d.source_hash IS DISTINCT FROM $3::text)
+    ORDER BY block_number DESC,tx_index DESC LIMIT 1`,[owner.toLowerCase(),hash?.toLowerCase()??null,source?.toLowerCase()??null]);
+  return row ?? null;
+}
+
+export async function linkDeliveryConversion(owner:Address,source:Hex,conversion:Hex) {
+  const {rows:[row]} = await database().query<StoredDelivery>(`UPDATE jarx.deliveries d SET conversion_hash=$3
+    WHERE d.workspace_id=${scope} AND d.route='ethereum-base' AND d.source_hash=$2
+      AND d.state IN ('waiting_attestation','ready_to_mint','destination_pending','delivered')
+      AND (d.conversion_hash IS NULL OR d.conversion_hash=$3)
+      AND EXISTS (SELECT 1 FROM jarx.conversion_receipts c
+        WHERE c.workspace_id=d.workspace_id AND c.tx_hash=$3 AND c.received=d.amount)
+    RETURNING ${deliveryColumns}`,[owner.toLowerCase(),source.toLowerCase(),conversion.toLowerCase()]).catch(error=>{
+    if (error?.code === "23505") return {rows:[]};
+    throw error;
+  });
+  return row ?? null;
+}
 
 export async function deliveryHistory(owner:Address, hash?:Hex,route?:DeliveryRoute):Promise<StoredDelivery[]> {
   const {rows} = await database().query(`SELECT ${deliveryColumns} FROM jarx.deliveries WHERE workspace_id=${scope}

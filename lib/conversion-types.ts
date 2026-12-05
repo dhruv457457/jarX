@@ -1,4 +1,4 @@
-import {encodeFunctionData,erc20Abi,getAddress,parseAbi,type Address} from "viem";
+import {encodeFunctionData,erc20Abi,getAddress,parseAbi,type Address,type Hex} from "viem";
 import {swapVenues} from "./swap-types";
 
 export const conversionVenue = swapVenues[1];
@@ -11,6 +11,9 @@ const routerAbi = parseAbi([
 export type ConversionQuote = {
   amount:string; output:string; minimum:string; allowance:string; balance:string; deadline:number;
   circleFee:string|null; networkBudget:string|null; status:"review"|"cost"|"unavailable"|"balance";
+};
+export type ConversionReceipt = {
+  hash:Hex; block:string; blockHash:Hex; index:number; amount:string; received:string;
 };
 
 export function conversionCall(action:"approve"|"convert",owner:Address,amount:bigint,minimum:bigint,deadline:bigint) {

@@ -284,11 +284,18 @@ try {
   const ethConversion = page.getByRole("region",{name:"Convert Ethereum Sepolia WETH"});
   const ethDelivery = page.getByRole("region",{name:"Deliver Ethereum Sepolia USDC to your Base vault"});
   const conversionUrl = "**/api/workspace/conversion";
+  let savedConversion = false;
+  const verifiedConversion = {hash:"0x"+"9".repeat(64),block:"102",blockHash:"0x"+"8".repeat(64),index:0,
+    amount:"200000000000",received:"1000000"};
   await page.route(conversionUrl,async route=>{
+    if (route.request().method()==="GET") {
+      return route.fulfill({json:{conversion:savedConversion ? verifiedConversion : null}});
+    }
     const body = route.request().postDataJSON();
     if (body.action==="verify") {
       assert.equal(body.hash,"0x"+"9".repeat(64));
-      return route.fulfill({json:{status:"confirmed",received:"1000000"}});
+      savedConversion = true;
+      return route.fulfill({json:{status:"confirmed",received:"1000000",evidence:verifiedConversion}});
     }
     assert.equal(body.action,"quote");
     return route.fulfill({json:{amount:body.amount,output:"900",minimum:"895",allowance:"0",balance:body.amount,
@@ -318,6 +325,10 @@ try {
   await ethConversion.getByRole("button",{name:"Review last conversion"}).click();
   await expect(ethDelivery.getByLabel("Amount in test USDC")).toHaveValue("1");
   await expect(ethConversion.getByRole("link",{name:/View Ethereum receipt/})).toHaveAttribute("href",/sepolia\.etherscan\.io\/tx\/0x9/);
+  await page.reload();
+  await ethConversion.getByRole("button",{name:"Use proceeds for delivery"}).click();
+  await expect(ethDelivery.getByLabel("Amount in test USDC")).toHaveValue("1");
+  await expect(ethDelivery.getByRole("link",{name:/verified Uniswap conversion/})).toBeVisible();
   await page.unroute(conversionUrl);
   await page.unroute(routeReviewUrl);
   await openSection("Fee sources");

@@ -4,13 +4,13 @@ import {
 } from "viem";
 import {
   deliveryRoutes, forwardingHook, messageTransmitter, messengerAbi,
-  standardFinality, tokenMessenger, transmitterAbi, type DeliveryQuote, type DeliveryRoute,
+  standardFinality, tokenMessenger, transmitterAbi, type DeliveryQuote, type DeliveryRecord, type DeliveryRoute,
 } from "./delivery-types";
 import {networkClient} from "./networks";
 import {permissionDeployment} from "./delivery-permission";
 import {deliveryPermissionAbi} from "./delivery-permission-types";
 import {SetupNotice} from "./treasury-chain";
-import {deliveryHistory,recordDelivery} from "./workspace-store";
+import {availableConversion,deliveryHistory,linkDeliveryConversion,recordDelivery} from "./workspace-store";
 
 const iris = "https://iris-api-sandbox.circle.com";
 const word = (address:Address) => padHex(address.toLowerCase() as Address,{size:32});
@@ -201,4 +201,17 @@ export async function refreshDelivery(owner:Address,sourceHash:Hex,destinationHa
     received:result.state === "delivered" ? result.received : null,route,
   },previous);
   return {result,delivery};
+}
+
+export async function attachConversionToDelivery(owner:Address,delivery:DeliveryRecord,hash:Hex) {
+  if (delivery.conversionHash?.toLowerCase() === hash.toLowerCase()) return delivery;
+  const conversion = await availableConversion(owner,hash,delivery.sourceHash);
+  if (!conversion || conversion.received !== delivery.amount || delivery.route !== "ethereum-base" ||
+      delivery.conversionHash || delivery.state === "source_pending" || delivery.state === "source_failed") return null;
+  const chain = deliveryRoutes["ethereum-base"].sourceChain;
+  const [swap,burn] = await Promise.all([confirmedReceipt(chain,hash),confirmedReceipt(chain,delivery.sourceHash)]);
+  if (!swap || !burn || swap.blockHash.toLowerCase() !== conversion.blockHash.toLowerCase() || burn.status !== "success" ||
+      swap.blockNumber > burn.blockNumber ||
+      (swap.blockNumber === burn.blockNumber && swap.transactionIndex >= burn.transactionIndex)) return null;
+  return linkDeliveryConversion(owner,delivery.sourceHash,hash);
 }

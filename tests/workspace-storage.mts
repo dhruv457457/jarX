@@ -9,7 +9,8 @@ import { migrate } from "../scripts/migrate.mjs";
 import { claim, attach, workspaceState, startJob, recordSubmission, recordSwap, recentSwaps, dailyFees, reserveChatCall,
   feeCheckpoint, saveFeeWindow, indexedFees,
   recordPayout, payoutActivity, latestBuyerReview, saveBuyerReview, withBuyerLock,
-  treasuryAgent, saveTreasuryRule, saveTreasuryDecision, deliveryHistory, recordDelivery, deliveryInTransit, withDeliveryOperator } from "../lib/workspace-store";
+  treasuryAgent, saveTreasuryRule, saveTreasuryDecision, deliveryHistory, recordDelivery, deliveryInTransit, withDeliveryOperator,
+  availableConversion, linkDeliveryConversion, recordConversion } from "../lib/workspace-store";
 import { assessTreasury, parseTreasuryRule } from "../lib/treasury-policy";
 import { createServer } from "node:net";
 
@@ -102,6 +103,22 @@ try {
   await recordDelivery(a,{...delivery,route:"arc-base"});
   assert.equal((await deliveryHistory(a,hash,"arc-base"))[0].state,delivery.state);
   assert.equal((await deliveryHistory(a,hash,"base-ethereum"))[0].state,"delivered");
+  const conversion = {hash:mintHash,block:"101",blockHash:hash,index:1,amount:"200000000000",received:"1000000"};
+  await recordConversion(a,conversion);
+  await recordConversion(a,conversion);
+  assert.deepEqual(await availableConversion(a),conversion);
+  assert.equal(await availableConversion(b,mintHash),null);
+  assert.equal(await linkDeliveryConversion(a,hash,mintHash),null);
+  await recordDelivery(a,{...delivery,route:"ethereum-base",amount:"999999"});
+  assert.equal(await linkDeliveryConversion(a,hash,mintHash),null);
+  await recordDelivery(a,{...delivery,route:"ethereum-base"},(await deliveryHistory(a,hash,"ethereum-base"))[0]);
+  const linked = await linkDeliveryConversion(a,hash,mintHash);
+  assert.equal(linked?.conversionHash,mintHash);
+  assert.equal(await availableConversion(a),null);
+  await recordDelivery(a,{...delivery,route:"ethereum-base",sourceHash:mintHash});
+  assert.equal(await linkDeliveryConversion(a,mintHash,mintHash),null);
+  await recordDelivery(a,{...delivery,route:"ethereum-base",destinationHash:mintHash,received:"950000",state:"delivered"},linked!);
+  assert.equal((await deliveryHistory(a,hash,"ethereum-base"))[0].conversionHash,mintHash);
   await saveFeeWindow(a,84532,b,undefined,100n,102n,[
     {hash,index:0,block:"102",blockHash:hash,token:a,amount:"1"},
   ]);
