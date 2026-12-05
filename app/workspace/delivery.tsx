@@ -32,7 +32,7 @@ function remember(key:string,hash:Hex|null) {
 
 export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault,onVaultCredit,route="base-ethereum",suggestedAmount}: {
   owner:Address;proposal?:TreasuryDecision|null;historyRefresh:number;destinationVault?:Address;onVaultCredit?:()=>void;
-  route?:DeliveryRoute;suggestedAmount?:string;
+  route?:DeliveryRoute;suggestedAmount?:{amount:string};
 }) {
   const {sendTreasuryTransaction} = useWallet();
   const config = deliveryRoutes[route];
@@ -56,7 +56,7 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
 
   useEffect(()=>{
     if (suggestedAmount && !inFlight.current) {
-      setAmount(formatUnits(BigInt(suggestedAmount),6));
+      setAmount(formatUnits(BigInt(suggestedAmount.amount),6));
       setReview(null);
       setApproval(null);
     }

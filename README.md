@@ -96,7 +96,7 @@ Open **In your fee jar** and select **Check buyer decision**. The buyer values W
 
 Open **Arc to Base vault** in a created treasury. Enter an amount from the connected wallet’s Arc test USDC balance and set the maximum Circle fee percentage. JarX fixes the destination to your Base payout vault. A quote above the fee limit stays in **Wait**. 1Shot shows its own transaction charges during approval.
 
-Open **Ethereum Sepolia to Base vault** to convert test WETH from your wallet. JarX quotes Uniswap v3, budgets Ethereum gas and the Circle fee, and checks your cost limit before you sign. Refresh after approving WETH. JarX verifies the swap receipt against the amount paid and USDC received, then fills the verified proceeds into the delivery form. The bridge can also use test USDC already in that wallet. [Uniswap v3 deployments](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-ethereum-deployments)
+Open **Ethereum Sepolia to Base vault** to convert test WETH from your wallet. JarX quotes Uniswap v3, budgets Ethereum gas and the Circle fee, and checks your cost limit before you sign. Refresh after approving WETH. JarX verifies the swap receipt against the amount paid and USDC received, then fills the verified proceeds into the delivery form. Use **Review last conversion** to verify that receipt again after reloading in the same browser. The bridge can also use test USDC already in that wallet. [Uniswap v3 deployments](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-ethereum-deployments)
 
 Approve the exact amount and refresh the quote before confirming the transfer. JarX follows the Arc burn, Circle attestation and Base mint. Once it verifies the vault credit, **Available to claim** refreshes. Use **Recover a delivery** with the Arc transaction hash to pick up an existing transfer. The wallet must be able to estimate gas and submit on Arc. [Circle CCTP addresses](https://developers.circle.com/cctp/references/contract-addresses)
 
@@ -110,7 +110,7 @@ Approve the exact amount and refresh the quote before confirming the transfer. J
 
 **Run treasury checks** refreshes the Base basket buyer and any enabled payout rule, and checks the latest pending delivery receipt. The dashboard links to each agent’s own controls. Existing wallet approval and on-chain permission flows handle execution.
 
-Run `npm run fees:watch` to track fees independently of the browser. The first scan covers recent confirmed blocks. Later scans resume per destination and reread eight overlapping blocks. The worker verifies JarX swap receipts and Base release payments before recording them. Deposits into owned jars get separate records, including tokens outside the supported basket.
+Run `npm run fees:watch` to track fees independently of the browser. The first scan covers recent confirmed blocks. Later scans resume per destination and reread eight overlapping blocks. The scanner splits requests when the RPC limits the block range. The worker verifies JarX swap receipts and Base release payments before recording them. Deposits into owned jars get separate records, including tokens outside the supported basket.
 
 Open **Agent activity → Review routes and unexpected assets** to check Ethereum and Arc wallet balances against a 2% indicative cost threshold. Review Jar shows indexed deposits without a supported route and holdings in separate jars that need owner review. It links to their source receipts. Choose the final cost limit in the conversion or delivery form.
 

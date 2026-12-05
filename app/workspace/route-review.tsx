@@ -31,7 +31,10 @@ export function RouteReview({owner}:{owner:Address}) {
       {!data && !error && <p role="status">Checking network balances and costs…</p>}
       {data && <>
         <ul className="operations-stages">{data.routes.map(route=><li key={route.href}>
-          <a href={route.href} onClick={()=>{const target=document.querySelector<HTMLDetailsElement>(route.href);if(target) target.open=true;}}>{route.name}</a>
+          <a href={route.href} onClick={()=>{
+            const target=document.querySelector(route.href)?.closest("details");
+            if (target) target.open=true;
+          }}>{route.name}</a>
           <p><strong>{route.state}.</strong> {route.detail}</p>
         </li>)}</ul>
         <h4>Review Jar</h4>

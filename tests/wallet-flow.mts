@@ -252,6 +252,46 @@ try {
   await expect(arcDelivery.getByRole("button",{name:"Approve USDC in 1Shot"})).toHaveCount(0);
   await page.unroute(arcQuotePattern);
   await page.getByText("Arc to Base vault",{exact:true}).click();
+  const ethConversion = page.getByRole("region",{name:"Convert Ethereum Sepolia WETH"});
+  const ethDelivery = page.getByRole("region",{name:"Deliver Ethereum Sepolia USDC to your Base vault"});
+  const conversionUrl = "**/api/workspace/conversion";
+  await page.route(conversionUrl,async route=>{
+    const body = route.request().postDataJSON();
+    if (body.action==="verify") {
+      assert.equal(body.hash,"0x"+"9".repeat(64));
+      return route.fulfill({json:{status:"confirmed",received:"1000000"}});
+    }
+    assert.equal(body.action,"quote");
+    return route.fulfill({json:{amount:body.amount,output:"900",minimum:"895",allowance:"0",balance:body.amount,
+      deadline:Math.floor(Date.now()/1000)+240,circleFee:"62771",networkBudget:"5000",status:"cost"}});
+  });
+  const routeReviewUrl = "**/api/workspace/route-review";
+  await page.route(routeReviewUrl,route=>route.fulfill({json:{
+    routes:[
+      {name:"Ethereum Sepolia USDC → Base",href:"#ethereum-to-base",state:"Review",detail:"1 test USDC in your wallet."},
+      {name:"Ethereum Sepolia WETH → USDC",href:"#conversion-title",state:"Waiting",detail:"Estimated cost exceeds 2%."},
+    ],review:[],coverage:[{network:"Ethereum Sepolia",block:"101"}],
+  }}));
+  await page.getByText("Review routes and unexpected assets",{exact:true}).click();
+  await expect(page.getByText("Ethereum Sepolia · Scanned through block 101")).toBeVisible();
+  await page.getByRole("link",{name:"Ethereum Sepolia WETH → USDC"}).click();
+  await expect(ethConversion).toBeVisible();
+  await expect(ethDelivery.getByLabel("Base Sepolia payout vault")).toHaveValue(lockedVault);
+  await ethConversion.getByLabel("Amount in test WETH").fill("0.0000002");
+  await ethConversion.getByRole("button",{name:"Get conversion quote"}).click();
+  await expect(ethConversion.getByRole("status")).toContainText("Wait. Estimated route costs");
+  await expect(ethConversion.getByRole("button",{name:/Approve WETH/})).toHaveCount(0);
+  await page.evaluate(({owner})=>localStorage.setItem("jarx.conversion."+owner.toLowerCase()+".confirmed",JSON.stringify({
+    hash:"0x"+"9".repeat(64),kind:"convert",amount:"200000000000",minimum:"895",
+  })),{owner:account.address});
+  await page.reload();
+  await page.getByText("Ethereum Sepolia to Base vault",{exact:true}).click();
+  await ethConversion.getByRole("button",{name:"Review last conversion"}).click();
+  await expect(ethDelivery.getByLabel("Amount in test USDC")).toHaveValue("1");
+  await expect(ethConversion.getByRole("link",{name:/View Ethereum receipt/})).toHaveAttribute("href",/sepolia\.etherscan\.io\/tx\/0x9/);
+  await page.unroute(conversionUrl);
+  await page.unroute(routeReviewUrl);
+  await page.getByText("Ethereum Sepolia to Base vault",{exact:true}).click();
   await expect(page.getByRole("heading",{name:"Swap and collect a fee"})).toBeVisible();
   const cards = page.locator(".source-card");
   await expect(cards).toHaveCount(3);

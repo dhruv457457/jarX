@@ -9,6 +9,8 @@ import {feeAsset,swapVenue,swapVenues,weth} from "./swap-types";
 import {baseTestId,testUsdc,type TreasuryProof} from "./treasury-types";
 import {feeCheckpoint,indexedFees} from "./workspace-store";
 
+type ReviewLine = {name:string;href:string;state:string;detail:string};
+
 async function balance(chain:number,token:Address,owner:Address) {
   const client = networkClient(chain);
   if (await client.getChainId()!==chain) throw new Error("Wrong review network.");
@@ -46,28 +48,36 @@ export async function routeReview(proof:TreasuryProof) {
           : "Token has no supported route. Review the contract and liquidity.",
     };
   }))).filter(item=>item!==null);
-  return {routes:[ethereum,arc],coverage,review};
+  return {routes:[...ethereum,arc],coverage,review};
 }
 
-async function reviewEthereum(owner:Address) {
+async function reviewEthereum(owner:Address):Promise<ReviewLine[]> {
   const venue = swapVenues[1];
   const base = {name:"Ethereum Sepolia → Base",href:"#ethereum-to-base"};
   try {
     const [weth,usdc] = await Promise.all([
       balance(venue.chain,venue.wrapped,owner),balance(venue.chain,venue.outputToken,owner),
     ]);
-    if (usdc>0n) {
-      const delivery = await reviewUsdc(owner,usdc,"ethereum-base");
-      return {...base,...delivery};
-    }
-    if (!weth) return {...base,state:"Waiting",detail:"No WETH or USDC is held in this wallet on Ethereum Sepolia."};
-    const quote = await conversionQuote(owner,weth,200);
-    return {...base,state:quote.status==="review" ? "Review" : "Waiting",detail:
-      quote.status==="review" ? `${formatEther(weth)} test WETH meets the 2% conversion and bridge estimate. Review in 1Shot.`
-        : "The conversion and bridge estimate exceeds 2%, or a usable quote is unavailable."};
+    if (!weth && !usdc) return [{...base,state:"Waiting",detail:"No WETH or USDC is held in this wallet on Ethereum Sepolia."}];
+    const checks = await Promise.all([
+      usdc ? reviewUsdc(owner,usdc,"ethereum-base").then(delivery=>({...base,...delivery,
+        name:"Ethereum Sepolia USDC → Base",detail:`${formatUnits(usdc,6)} test USDC in your wallet. ${delivery.detail}`}))
+        .catch(()=>({...base,name:"Ethereum Sepolia USDC → Base",state:"Unavailable",detail:"Circle’s quote could not be checked."})) : null,
+      weth ? reviewWeth(owner,weth).then(conversion=>({...base,...conversion,name:"Ethereum Sepolia WETH → USDC",href:"#conversion-title"})) : null,
+    ]);
+    return checks.filter(check=>check!==null);
   } catch {
-    return {...base,state:"Unavailable",detail:"The Ethereum Sepolia balance or route quote could not be checked."};
+    return [{...base,state:"Unavailable",detail:"The Ethereum Sepolia balances could not be checked."}];
   }
+}
+
+async function reviewWeth(owner:Address,amount:bigint) {
+  const held = `${formatEther(amount)} test WETH in your wallet.`;
+  const quote = await conversionQuote(owner,amount,200).catch(()=>null);
+  if (quote?.status==="review") return {state:"Review",detail:held+" The conversion and bridge estimate meets the 2% review threshold."};
+  if (quote?.status==="cost") return {state:"Waiting",detail:held+" The conversion and bridge estimate exceeds the 2% threshold."};
+  if (quote?.status==="balance") return {state:"Waiting",detail:"The WETH balance changed. Refresh to review it again."};
+  return {state:"Unavailable",detail:held+" JarX could not verify a usable conversion and bridge estimate."};
 }
 
 async function reviewArc(owner:Address,vault:Address) {

@@ -34,8 +34,8 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
   const [message, setMessage] = useState("");
   const [settlementVersion, setSettlementVersion] = useState(0);
   const [deliveryReview,setDeliveryReview] = useState<TreasuryDecision|null>(null);
-  const [converted,setConverted] = useState<string>();
-  const onConverted = useCallback((amount:string)=>setConverted(amount),[]);
+  const [converted,setConverted] = useState<{amount:string}>();
+  const onConverted = useCallback((amount:string)=>setConverted({amount}),[]);
   const [addressKind, setAddressKind] = useState("treasury");
   const refreshSettlement = useCallback(() => setSettlementVersion(version => version+1), []);
   const pending = useRef(false);

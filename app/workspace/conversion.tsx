@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useState,type FormEvent} from "react";
+import {useEffect,useRef,useState,type FormEvent} from "react";
 import {formatEther,formatUnits,isAddressEqual,isHash,parseEther,parseUnits,type Address,type Hex} from "viem";
 import {conversionCall,conversionVenue,type ConversionQuote} from "../../lib/conversion-types";
 import {useWallet} from "../wallet";
@@ -28,6 +28,8 @@ export function ConvertEthereumFees({owner,onConverted}:{owner:Address;onConvert
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
   const [receipt,setReceipt] = useState<Hex|null>(null);
+  const [lastConversion,setLastConversion] = useState<Pending|null>(null);
+  const inFlight = useRef(false);
   const [pending,setPending] = useState<Pending|null>(() => {
     try {
       const value = JSON.parse(localStorage.getItem(key)??"null");
@@ -35,6 +37,13 @@ export function ConvertEthereumFees({owner,onConverted}:{owner:Address;onConvert
         /^[1-9]\d{0,23}$/.test(value.amount) && /^[1-9]\d{0,23}$/.test(value.minimum) ? value : null;
     } catch { return null; }
   });
+  useEffect(()=>{
+    try {
+      const value = JSON.parse(localStorage.getItem(key+".confirmed")??"null");
+      if (value?.kind==="convert" && isHash(value.hash) && /^[1-9]\d{0,23}$/.test(value.amount) &&
+          /^[1-9]\d{0,23}$/.test(value.minimum)) setLastConversion(value);
+    } catch { /* Receipt remains available in 1Shot. */ }
+  },[key]);
   useEffect(()=>{
     if (!pending) return;
     const controller = new AbortController();
@@ -51,6 +60,8 @@ export function ConvertEthereumFees({owner,onConverted}:{owner:Address;onConvert
         if (result.status!=="confirmed") { setError("The transaction did not verify. Check its receipt before retrying."); return; }
         setError("");
         if (pending.kind==="approve") { setNotice("WETH approval confirmed. Refresh your conversion quote."); return; }
+        try { localStorage.setItem(key+".confirmed",JSON.stringify(pending)); } catch { /* Receipt remains available in 1Shot. */ }
+        setLastConversion(pending);
         setNotice(`Converted to ${usdc(result.received)}. Review the verified proceeds below to deliver them to your vault.`);
         onConverted(result.received);
       } catch {
@@ -61,9 +72,28 @@ export function ConvertEthereumFees({owner,onConverted}:{owner:Address;onConvert
     return ()=>{controller.abort();clearTimeout(timer);};
   },[pending,key,owner,onConverted]);
 
+  async function recover() {
+    if (!lastConversion || inFlight.current || pending) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await request(owner,{action:"verify",...lastConversion});
+      if (result.status!=="confirmed") throw new Error("The last conversion receipt could not be verified.");
+      setReceipt(lastConversion.hash);
+      setNotice(`Verified ${usdc(result.received)} from your last conversion. Check the wallet balance before delivery.`);
+      onConverted(result.received);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Couldn’t verify the last conversion.");
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || pending) return;
+    if (inFlight.current || pending) return;
     setError("");
     setNotice("");
     if (!/^\d{1,4}(\.\d{1,18})?$/.test(amount) || !/^\d{1,3}(\.\d{1,2})?$/.test(limit) ||
@@ -71,6 +101,7 @@ export function ConvertEthereumFees({owner,onConverted}:{owner:Address;onConvert
       setError("Enter a positive WETH amount and a cost limit from 0.01% to 100%.");
       return;
     }
+    inFlight.current = true;
     setBusy(true);
     const units = parseEther(amount);
     const feeLimitBps = Number(parseUnits(limit,2));
@@ -93,7 +124,7 @@ export function ConvertEthereumFees({owner,onConverted}:{owner:Address;onConvert
       setPending(next);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Couldn’t finish the conversion request.");
-    } finally { setBusy(false); }
+    } finally { inFlight.current = false; setBusy(false); }
   }
 
   return <section className="jar-settlement" aria-labelledby="conversion-title">
@@ -122,6 +153,8 @@ export function ConvertEthereumFees({owner,onConverted}:{owner:Address;onConvert
         </button>}
       </div>
     </form>
+    {lastConversion && !pending && <button type="button" className="workspace-secondary" disabled={busy}
+      onClick={()=>void recover()}>Review last conversion</button>}
     {(pending || receipt) && <p><a className="treasury-link" href={explorer+(pending?.hash??receipt)} target="_blank" rel="noreferrer">
       {pending ? "Checking Ethereum receipt ↗" : "View Ethereum receipt ↗"}</a></p>}
     {notice && <p role="status">{notice}</p>}
