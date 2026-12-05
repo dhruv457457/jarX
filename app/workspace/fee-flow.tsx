@@ -13,13 +13,13 @@ import { NetworkMark, networkNames, TokenMark, tokenArtwork } from "./workspace-
 
 const routes = [
   { holding: "Fee jar", action: "Basket sale", detail: "A buyer pays USDC for supported assets from the Base jar. The payout vault receives the sale proceeds.", href: "#jar-settlement", icon: ShoppingBasket },
-  { holding: "Wallet", action: "Convert + bridge", detail: "Convert WETH held in your Ethereum wallet to USDC. Deliver the USDC to the Base payout vault.", href: routeAnchors["ethereum-base"], icon: GitBranch },
+  { holding: "Wallet / jar", action: "Deliver USDC", detail: "Convert WETH held in your Ethereum wallet to USDC. Then deliver it to the Base payout vault.", href: routeAnchors["ethereum-base"], icon: GitBranch },
   { holding: "Wallet", action: "USDC bridge", detail: "Deliver USDC held in your Arc wallet to the Base payout vault.", href: routeAnchors["arc-base"], icon: GitBranch },
 ];
 
 type FeeEvent = { key: string; description: string; symbol: string; href: string; index: number; segment: "collect" | "credit"; time?: number };
 
-function eventsFor(data: Dashboard | null, owner: Address, projectRun: SwapRunView | null): FeeEvent[] {
+function eventsFor(data: Dashboard | null, owner: Address, projectRuns: SwapRunView[]): FeeEvent[] {
   const swaps: FeeEvent[] = (data?.latest ?? []).flatMap(receipt => {
     const index = swapVenues.findIndex(venue => venue.chain === receipt?.chain);
     if (!receipt || index < 0) return [];
@@ -31,12 +31,16 @@ function eventsFor(data: Dashboard | null, owner: Address, projectRun: SwapRunVi
       symbol: venue.wrappedSymbol, href: venue.explorer + "/tx/" + receipt.hash, index, segment: "collect" as const,
     }];
   });
-  const projectEvents: FeeEvent[] = [...(projectRun?.trades ?? [])].reverse().map(trade=>({
-    key:trade.hash,time:trade.time,
-    description:`${formatUnits(BigInt(trade.fee),6)} USDC → Base fee jar · ${trade.symbol} project swap`,
-    symbol:"USDC",href:swapVenues[0].explorer+"/tx/"+trade.hash,index:0,segment:"collect",
-  }));
+  const projectEvents: FeeEvent[] = projectRuns.flatMap(projectRun=>{
+    const index = projectRun.plan.chain === swapVenues[1].chain ? 1 : 0;
+    return [...projectRun.trades].reverse().map(trade=>({
+      key:trade.hash,time:trade.time,
+      description:`${formatUnits(BigInt(trade.fee),6)} USDC → ${networkNames[index]} fee jar · ${trade.symbol} project swap`,
+      symbol:"USDC",href:swapVenues[index].explorer+"/tx/"+trade.hash,index,segment:"collect" as const,
+    }));
+  });
   const receipts = [...projectEvents,...swaps].sort((a,b)=>(b.time ?? 0)-(a.time ?? 0));
+  const projectRun = projectRuns.find(run=>run.releaseHash && run.credit);
   if (projectRun?.releaseHash && projectRun.credit) receipts.unshift({
     key:projectRun.releaseHash,description:`${formatUnits(BigInt(projectRun.credit),6)} USDC → Base vault · Project basket sale`,
     symbol:"USDC",href:swapVenues[0].explorer+"/tx/"+projectRun.releaseHash,index:0,segment:"credit",
@@ -98,15 +102,15 @@ function measureWires(surface: HTMLElement): Layout | null {
   };
 }
 
-export function FeeFlow({ data, owner, sources, visible, network, onNetwork, projectRun }: {
+export function FeeFlow({ data, owner, sources, visible, network, onNetwork, projectRuns }: {
   data: Dashboard | null; owner: Address; sources: Source[]; visible: boolean; network: number;
   onNetwork: (network: number) => void;
-  projectRun: SwapRunView | null;
+  projectRuns: SwapRunView[];
 }) {
   const id = useId();
   const map = useRef<HTMLDivElement>(null);
   const holderDialog = useRef<HTMLDialogElement>(null);
-  const receipts = useMemo(() => eventsFor(data, owner, projectRun), [data, owner, projectRun]);
+  const receipts = useMemo(() => eventsFor(data, owner, projectRuns), [data, owner, projectRuns]);
   const lastReceipts = useRef(new Set<string>());
   const [layout, setLayout] = useState<Layout | null>(null);
   const [paused, setPaused] = useState(false);
@@ -151,7 +155,7 @@ export function FeeFlow({ data, owner, sources, visible, network, onNetwork, pro
   const isOutput = network !== 0 && venue.outputSymbol === symbol;
   const description = isOutput
     ? network === 2 ? "EURC is a trader’s swap output on Arc. The app collects its fee in USDC."
-      : "USDC can be held in the Ethereum wallet after conversion and delivered to the Base vault."
+      : "Deliver USDC from an Ethereum fee jar or your wallet to the Base vault."
     : route.detail;
 
   return <section className="desk-flow" aria-labelledby={id}>

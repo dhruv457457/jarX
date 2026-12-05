@@ -42,11 +42,12 @@ export async function withSwapRunLock<T>(owner: Address, trader: Address, work: 
   let discard = false;
   try {
     await connection.query("BEGIN");
-    const {rows:[lock]} = await connection.query("SELECT pg_try_advisory_xact_lock(hashtextextended($1,9076)) AS locked",[trader.toLowerCase()]);
-    if (!lock.locked) return null;
+    const {rows:[lock]} = await connection.query(`SELECT pg_try_advisory_xact_lock(hashtextextended($1,9076)) AS trader,
+      pg_try_advisory_xact_lock(hashtextextended($2,9078)) AS workspace`,[trader.toLowerCase(),owner.toLowerCase()]);
+    if (!lock.trader || !lock.workspace) return null;
     const {rows:[row]} = await connection.query("SELECT run FROM jarx.swap_runs WHERE owner=$1",[owner.toLowerCase()]);
     return await work(row?.run ?? null, async run => {
-      // Commit the intent before broadcasting it. The other connection only holds the trader lock.
+      // Commit the intent before broadcasting it. The other connection holds the trader and workspace locks.
       await database().query(`WITH archive AS (
         INSERT INTO jarx.swap_run_history(owner,run_id,run)
         SELECT owner,(run->>'id')::uuid,run FROM jarx.swap_runs WHERE owner=$1 AND (run->>'id') <> ($2::jsonb->>'id')

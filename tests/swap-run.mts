@@ -8,16 +8,20 @@ import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
-import { createPublicClient, createTestClient, createWalletClient, erc20Abi, http, parseAbi, parseEther,
+import { createPublicClient, createTestClient, createWalletClient, erc20Abi, http, parseAbi, parseEther, zeroHash,
   type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { baseSepolia } from "viem/chains";
+import { baseSepolia, sepolia } from "viem/chains";
+import { inspectDelivery } from "../lib/delivery";
+import { sepoliaUsdc } from "../lib/delivery-types";
+import { ethereumJarFactory, ethereumJars } from "../lib/ethereum-jar";
+import { burnEthereumJar, createEthereumJar } from "../lib/ethereum-jar-types";
 import { basketPriceCall } from "../lib/release-types";
 import { permit2, permitAbi } from "../lib/recording-pools";
 import { swapRouter } from "../lib/swap-types";
 import { changeSwapRun, planKey, planSwapRun, recordingConfig, visibleSwapRun } from "../lib/swap-run";
 import { recoverProof, registry, setupData } from "../lib/treasury-chain";
-import { testUsdc, vaultAbi } from "../lib/treasury-types";
+import { testUsdc, vaultAbi, type TreasuryProof } from "../lib/treasury-types";
 import { readSwapRun, recentPayouts, recentSwapRuns, startJob } from "../lib/workspace-store";
 import { migrate } from "../scripts/migrate.mjs";
 
@@ -31,23 +35,28 @@ async function freePort() {
 
 const port = await freePort();
 const [dbPort,dir] = await Promise.all([freePort(),mkdtemp(join(tmpdir(),"jarx-recording-"))]);
-const fork = spawn("anvil",["--host","127.0.0.1","--port",String(port),"--chain-id","84532","--block-time","1","--gas-price","0",
-  "--fork-url",process.env.JARX_TEST_FORK_URL ?? "https://sepolia.base.org","--fork-block-number","67451059","--silent"],
+const ethereum = process.argv.includes("--ethereum");
+const chain = ethereum ? sepolia : baseSepolia;
+const usdc = ethereum ? sepoliaUsdc : testUsdc;
+const fork = spawn("anvil",["--host","127.0.0.1","--port",String(port),"--chain-id",String(chain.id),"--block-time","1","--gas-price","0",
+  "--fork-url",process.env.JARX_TEST_FORK_URL ?? (ethereum ? "https://ethereum-sepolia-rpc.publicnode.com" : "https://sepolia.base.org"),
+  "--fork-block-number",ethereum ? "12277640" : "67451059","--silent"],
   {stdio:"ignore",windowsHide:true});
 const db = new EmbeddedPostgres({databaseDir:join(dir,"pg"),port:dbPort,password:"fixture-only",user:"postgres",persistent:false,
   onLog:()=>{},onError:()=>{}});
 const endpoint = "http://127.0.0.1:"+port;
 const transport = http(endpoint,{retryCount:0,timeout:20000});
-Object.assign(process.env,{BASE_SEPOLIA_RPC_URL:endpoint,DATABASE_URL:`postgres://postgres:fixture-only@127.0.0.1:${dbPort}/postgres`});
-const client = createPublicClient({chain:baseSepolia,transport,cacheTime:0,pollingInterval:250});
-const test = createTestClient({chain:baseSepolia,mode:"anvil",transport});
+Object.assign(process.env,{[ethereum ? "ETH_SEPOLIA_RPC_URL" : "BASE_SEPOLIA_RPC_URL"]:endpoint,
+  DATABASE_URL:`postgres://postgres:fixture-only@127.0.0.1:${dbPort}/postgres`});
+const client = createPublicClient({chain,transport,cacheTime:0,pollingInterval:250});
+const test = createTestClient({chain,mode:"anvil",transport});
 const owner = privateKeyToAccount(generatePrivateKey());
 const traderKey = generatePrivateKey(), buyerKey = generatePrivateKey();
 const trader = privateKeyToAccount(traderKey), buyer = privateKeyToAccount(buyerKey);
-const wallet = createWalletClient({chain:baseSepolia,account:owner,transport});
+const wallet = createWalletClient({chain,account:owner,transport});
 const marketAbi = parseAbi(["function masterMinter() view returns (address)",
   "function configureMinter(address,uint256) returns (bool)","function mint(address,uint256) returns (bool)"]);
-const balance = (account:Address) => client.readContract({address:testUsdc,abi:erc20Abi,functionName:"balanceOf",args:[account]});
+const balance = (account:Address) => client.readContract({address:usdc,abi:erc20Abi,functionName:"balanceOf",args:[account]});
 
 async function confirmed(hash:Hex) {
   const receipt = await client.waitForTransactionReceipt({hash,confirmations:2,timeout:30_000});
@@ -60,7 +69,7 @@ try {
   await dbClient.connect();
   try { await migrate(dbClient); } finally { await dbClient.end(); }
   for (let i=0;i<60;i++) {
-    if (await client.getChainId().catch(()=>0) === baseSepolia.id) break;
+    if (await client.getChainId().catch(()=>0) === chain.id) break;
     await delay(250);
   }
   const secondsBehind = Math.floor(Date.now()/1000)-Number((await client.getBlock()).timestamp);
@@ -69,16 +78,26 @@ try {
     await test.mine({blocks:1});
   }
   for (const account of [owner,trader,buyer]) await test.setBalance({address:account.address,value:parseEther("2")});
-  const minter = await client.readContract({address:testUsdc,abi:marketAbi,functionName:"masterMinter"});
+  const minter = await client.readContract({address:usdc,abi:marketAbi,functionName:"masterMinter"});
   await test.impersonateAccount({address:minter});
   await test.setBalance({address:minter,value:parseEther("1")});
-  const issuer = createWalletClient({account:minter,chain:baseSepolia,transport});
-  await confirmed(await issuer.writeContract({address:testUsdc,abi:marketAbi,functionName:"configureMinter",args:[owner.address,10_000_000_000n]}));
-  await confirmed(await wallet.writeContract({address:testUsdc,abi:marketAbi,functionName:"mint",args:[trader.address,20_000_000n]}));
+  const issuer = createWalletClient({account:minter,chain,transport});
+  await confirmed(await issuer.writeContract({address:usdc,abi:marketAbi,functionName:"configureMinter",args:[owner.address,10_000_000_000n]}));
+  await confirmed(await wallet.writeContract({address:usdc,abi:marketAbi,functionName:"mint",args:[trader.address,20_000_000n]}));
+  if (ethereum) await checkEthereumBatch();
+  else await checkBaseBatches();
+} finally {
+  fork.kill();
+  await (globalThis as typeof globalThis & {jarxPool?:pg.Pool}).jarxPool?.end();
+  await db.stop();
+  await rm(dir,{recursive:true,force:true});
+}
+
+async function checkBaseBatches() {
   await confirmed(await wallet.writeContract({address:testUsdc,abi:marketAbi,functionName:"mint",args:[buyer.address,10_000_000n]}));
   const manifest = (await registry())!;
   await confirmed(await wallet.sendTransaction({to:manifest.collectorFactory.address,data:setupData}));
-  const proof = (await recoverProof(client,manifest,owner.address))!;
+  const proof = (await recoverProof(createPublicClient({chain:baseSepolia,transport}),manifest,owner.address))!;
   await startJob(owner.address);
   assert.equal(await balance(proof.vault),0n);
 
@@ -153,9 +172,53 @@ try {
   assert.equal(await balance(proof.vault),30_000n);
   assert.equal(await balance(owner.address),20_000n);
   console.log("PASS two batches, four scoped allowance renewals, archived receipts, verified basket credit, and partial owner claim on the Base Sepolia fork.");
-} finally {
-  fork.kill();
-  await (globalThis as typeof globalThis & {jarxPool?:pg.Pool}).jarxPool?.end();
-  await db.stop();
-  await rm(dir,{recursive:true,force:true});
+}
+
+async function checkEthereumBatch() {
+  const env = {...process.env,JARX_RECORDING_OWNER:owner.address,JARX_ETH_RECORDING_AMOUNT:"80",
+    JARX_ETH_RECORDING_TRADER_KEY:traderKey,JARX_DEPLOYMENTS_DIR:dir};
+  const {stdout} = await promisify(execFile)(process.execPath,["--import","tsx","scripts/prepare-recording-pools.mts",
+    "--execute","--ethereum","--project-dollar","--seed","2000","--max-gas-eth","0.05"],{env,timeout:180_000});
+  const tokens = stdout.match(/^JARX_ETH_RECORDING_TOKENS=(.+)$/m)?.[1].trim();
+  const input = stdout.match(/^JARX_ETH_RECORDING_INPUT_TOKEN=(.+)$/m)?.[1].trim();
+  assert.ok(tokens && input,"Two initialized Uniswap v3 pools and their jxUSD token were deployed.");
+  Object.assign(process.env,env,{JARX_ETH_RECORDING_TOKENS:tokens,JARX_ETH_RECORDING_INPUT_TOKEN:input});
+
+  const factory = (await ethereumJarFactory())!;
+  const vault = "0xe7312CFECfe8f234C75696E845399941D0155962";
+  await confirmed(await wallet.sendTransaction(createEthereumJar(factory.factory,vault)));
+  await confirmed(await wallet.sendTransaction(createEthereumJar(factory.factory,vault)));
+  const [first,selected] = await ethereumJars(factory,owner.address,vault);
+  const proof: TreasuryProof = {collector:owner.address,chainId:baseSepolia.id,vault,
+    jar:owner.address,releaser:owner.address,factory:owner.address,jarFactory:owner.address,
+    resource:owner.address,recipient:vault,threshold:"25000000",block:"67451059",hash:zeroHash};
+  const config = recordingConfig(owner.address,sepolia.id)!;
+  await assert.rejects(planSwapRun(config,proof,buyer.address),/Choose an Ethereum jar/);
+  await startJob(owner.address);
+  const plan = await planSwapRun(config,proof,selected.address);
+  assert.equal(plan.jar,selected.address);
+  assert.equal(plan.fee,"160000");
+  const run = (await changeSwapRun(config,proof,"start",undefined,planKey(plan),selected.address))!;
+  for (let i=0;i<65;i++) {
+    const progress = (await changeSwapRun(config,proof,"advance",run.id))!;
+    if (progress.state === "collected") break;
+    assert.equal(progress.state,"running",progress.reason);
+    await delay(900);
+  }
+  const saved = (await readSwapRun(owner.address))!;
+  assert.equal(saved.state,"collected");
+  assert.equal(new Set(saved.trades.map(trade=>trade.hash)).size,10);
+  assert.deepEqual([...new Set(saved.trades.map(trade=>trade.symbol))],["jxPEPE","jxDOGE"]);
+  assert.equal(await balance(first.address),0n);
+  assert.equal(await balance(selected.address),1_600_000n);
+  const deadline = Number((await client.getBlock()).timestamp) + 300;
+  const hash = await wallet.sendTransaction(burnEthereumJar(selected.address,1_600_000n,90_000n,deadline));
+  await confirmed(hash);
+  assert.equal(await balance(selected.address),0n);
+  const delivery = await inspectDelivery(owner.address,hash,null,null,"ethereum-base",vault);
+  assert.equal(delivery.state,"waiting_attestation");
+  assert.equal(delivery.amount,"1600000");
+  assert.equal(delivery.recipient,vault);
+  await assert.rejects(inspectDelivery(buyer.address,hash,null,null,"ethereum-base",vault),/does not match/);
+  console.log("PASS ten Ethereum Sepolia swaps, selected jar credit, Circle burn, and collector-bound receipt verification.");
 }

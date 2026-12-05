@@ -57,6 +57,15 @@ The current Base Sepolia deployment lists the three project tokens, two initiali
 
 Run `npx tsx tests/swap-run.mts` after compiling the token for a local Base Sepolia fork check of the same sequence. [Uniswap Base Sepolia deployments](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-base-deployments)
 
+## Record an Ethereum Sepolia swap run
+
+1. Configure a project trader with `JARX_ETH_RECORDING_TRADER_KEY` and `JARX_ETH_RECORDING_AMOUNT=80`. Run `forge build contracts/src/RecordingToken.sol contracts/src/EthereumFeeJarFactory.sol`. Preview provisioning with `node --env-file=.env.local --import tsx scripts/prepare-recording-pools.mts --ethereum --project-dollar`. The default batch requires 1.6 Circle test USDC plus Ethereum Sepolia test ETH. Project jxUSD provides trade input and pool liquidity.
+2. Once the trader is funded, review the gas cap and repeat with `--execute`. Provisioning deploys the jar factory, jxUSD, jxPEPE, and jxDOGE, then seeds two official Uniswap v3 pools. Deploy the generated `deployments/ethereum-sepolia-jar-factory.json` with the app. Set the printed Ethereum token addresses and restart the app. Use the same provisioning arguments when resuming so the script can find its saved transactions.
+3. In **Fee sources → Swaps**, choose **Ethereum Sepolia** under **Project swap run**. Create a jar once in 1Shot or select an existing jar linked to your Base vault. Review and run ten swaps to collect Circle test USDC. The fee flow and receipt list use Ethereum explorer links.
+4. Select **Review Ethereum jar delivery**, then use the jar balance or enter a smaller amount. Review the current Circle fee and confirm in 1Shot. The owner authorizes this delivery to the Base vault set at creation. The claim balance updates after JarX verifies the Base receipt.
+
+Run `npx tsx tests/swap-run.mts --ethereum` after compiling both contracts to verify the swaps and source receipt on a local Ethereum Sepolia fork. Circle cannot attest to a local fork transaction. [Uniswap Ethereum Sepolia deployments](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-ethereum-deployments) · [Circle contract addresses](https://developers.circle.com/cctp/references/contract-addresses)
+
 ## Build checks
 
 GitHub Actions runs the production build, TypeScript checks, contract tests, storage and setup tests, delivery receipt tests, and the collector walkthrough against a disposable database and a fixture wallet. The fixture does not need project keys or live testnet liquidity. Live 1Shot passkeys and relayer behavior are checked separately at the HTTPS release URL.

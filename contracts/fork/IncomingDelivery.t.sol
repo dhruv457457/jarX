@@ -3,6 +3,7 @@ pragma solidity 0.8.29;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {TreasuryDeliveryPermission, ICircleDeliveryMessenger} from "../src/TreasuryDeliveryPermission.sol";
+import {EthereumFeeJar, EthereumFeeJarFactory} from "../src/EthereumFeeJarFactory.sol";
 
 interface IncomingForkVm {
     struct Log { bytes32[] topics; bytes data; address emitter; }
@@ -24,6 +25,29 @@ contract IncomingDeliveryForkTest {
     address constant collector = address(0xCAFE);
     address constant baseVault = 0xe7312CFECfe8f234C75696E845399941D0155962;
 
+    function testEthereumJarBurnAgainstCircleSepolia() public {
+        EthereumFeeJarFactory factory = new EthereumFeeJarFactory();
+        vm.prank(collector);
+        address payable jar = payable(address(factory.createJar(baseVault)));
+        require(factory.collectorOf(jar) == collector);
+        require(factory.jarsOf(collector)[0] == jar);
+        require(EthereumFeeJar(jar).vault() == baseVault);
+        vm.prank(usdc.masterMinter());
+        require(usdc.configureMinter(address(this), 6_000_000));
+        require(usdc.mint(jar, 6_000_000));
+
+        uint48 deadline = uint48(block.timestamp + 5 minutes);
+        (bool accepted,) = jar.call(abi.encodeCall(EthereumFeeJar.deliver, (5_000_000, 90_000, deadline)));
+        require(!accepted && usdc.balanceOf(jar) == 6_000_000);
+
+        vm.recordLogs();
+        vm.prank(collector);
+        EthereumFeeJar(jar).deliver(5_000_000, 90_000, deadline);
+        require(usdc.balanceOf(jar) == 1_000_000);
+        require(usdc.allowance(jar, address(messenger)) == 0);
+        assertCircleBurn(jar);
+    }
+
     function testAuthorizedIncomingBurnAgainstCircleSepolia() public {
         require(block.chainid == 11155111);
         vm.prank(usdc.masterMinter());
@@ -40,6 +64,10 @@ contract IncomingDeliveryForkTest {
         grant.deliver(collector, baseVault, 5_000_000, 90_000, 1, uint48(block.timestamp + 5 minutes));
         require(start - usdc.balanceOf(collector) == 5_000_000);
         require(usdc.balanceOf(address(grant)) == 0);
+        assertCircleBurn(address(grant));
+    }
+
+    function assertCircleBurn(address depositor) private {
         bytes32 deposit = keccak256("DepositForBurn(address,uint256,address,bytes32,uint32,bytes32,bytes32,uint256,uint32,bytes)");
         IncomingForkVm.Log[] memory logs = vm.getRecordedLogs();
         for (uint256 i; i < logs.length; ++i) {
@@ -47,6 +75,7 @@ contract IncomingDeliveryForkTest {
             (uint256 amount, bytes32 recipient, uint32 domain,,,,) =
                 abi.decode(logs[i].data, (uint256, bytes32, uint32, bytes32, bytes32, uint256, bytes));
             require(amount == 5_000_000 && recipient == bytes32(uint256(uint160(baseVault))) && domain == 6);
+            require(logs[i].topics[2] == bytes32(uint256(uint160(depositor))));
             return;
         }
         revert("Missing Circle burn");

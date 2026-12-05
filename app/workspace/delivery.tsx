@@ -7,6 +7,7 @@ import {
   deliveryCall,deliveryRoutes,deliveryStateLabel,messageTransmitter,transmitterAbi,type DeliveryQuote,type DeliveryRecord,type DeliveryRoute,type DeliveryState,
 } from "../../lib/delivery-types";
 import {useWallet} from "../wallet";
+import {burnEthereumJar} from "../../lib/ethereum-jar-types";
 import type {TreasuryDecision} from "../../lib/treasury-policy";
 import {DeliveryAuthorization} from "./delivery-permission";
 
@@ -26,9 +27,11 @@ function remember(key:string,hash:Hex|null) {
   catch { /* The wallet retains the submitted transaction. */ }
 }
 
-export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault,onReceiptChange,route="base-ethereum",suggestedAmount}: {
+export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault,onReceiptChange,route="base-ethereum",suggestedAmount,sourceJar,sourceJarBalance}: {
   owner:Address;proposal?:TreasuryDecision|null;historyRefresh:number;destinationVault?:Address;onReceiptChange?:()=>void;
   route?:DeliveryRoute;suggestedAmount?:{amount:string;hash:Hex};
+  sourceJar?:Address;
+  sourceJarBalance?:string;
 }) {
   const {sendTreasuryTransaction} = useWallet();
   const config = deliveryRoutes[route];
@@ -38,7 +41,8 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
   const [amount,setAmount] = useState("");
   const [conversionHash,setConversionHash] = useState<Hex>();
   const [feeLimit,setFeeLimit] = useState("2");
-  const [review,setReview] = useState<{recipient:Address;amount:bigint;quote:DeliveryQuote}|null>(null);
+  const [prepared,setReview] = useState<{recipient:Address;amount:bigint;quote:DeliveryQuote;sourceJar?:Address}|null>(null);
+  const review = prepared?.sourceJar === sourceJar ? prepared : null;
   const [revision,setRevision] = useState<number|null>(null);
   const [history,setHistory] = useState<DeliveryRecord[]>([]);
   const [active,setActive] = useState<Hex|null>(()=>localHash(key));
@@ -53,13 +57,13 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
   const recordedStates = useRef(new Map<string, string>());
 
   useEffect(()=>{
-    if (suggestedAmount && !inFlight.current) {
+    if (suggestedAmount && !inFlight.current && !sourceJar) {
       setAmount(formatUnits(BigInt(suggestedAmount.amount),6));
       setConversionHash(suggestedAmount.hash);
       setReview(null);
       setApproval(null);
     }
-  },[suggestedAmount]);
+  },[suggestedAmount,sourceJar]);
 
   useEffect(()=>{
     const delivery = proposal?.delivery;
@@ -169,9 +173,10 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
         throw new Error("Enter a Circle fee limit from 0.01% to 100%.");
       }
       setReview(null);
-      const quote:DeliveryQuote = await request({action:"quote",recipient:destination,amount:String(units),revision,conversionHash,
+      const quote:DeliveryQuote = await request({action:"quote",recipient:destination,amount:String(units),revision,sourceJar,
+        conversionHash:sourceJar ? undefined : conversionHash,
         ...(destinationVault ? {feeLimitBps:Number(parseUnits(feeLimit,2))} : {})});
-      setReview({recipient:destination,amount:units,quote});
+      setReview({recipient:destination,amount:units,quote,sourceJar});
       if (BigInt(quote.allowance) >= units) setApproval(null);
     });
   }
@@ -190,17 +195,20 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
       if (Date.now() > quote.expiresAt) throw new Error("The quote expired. Refresh it before signing.");
       const unresolved = localHash(key);
       if (unresolved) { beginTracking(unresolved); throw new Error("Check the previous source transaction before sending another."); }
-      const action = BigInt(quote.allowance) < amount ? "approve" : "burn";
-      const result = await request({action,recipient,amount:String(amount),maxFee:quote.maxFee,revision,conversionHash,
+      const action = !sourceJar && BigInt(quote.allowance) < amount ? "approve" : "burn";
+      const deadline = Math.floor(quote.expiresAt/1000);
+      const result = await request({action,recipient,amount:String(amount),maxFee:quote.maxFee,revision,sourceJar,deadline,
+        conversionHash:sourceJar ? undefined : conversionHash,
         ...(destinationVault ? {feeLimitBps:Number(parseUnits(feeLimit,2))} : {})});
-      const expected = deliveryCall(action,recipient,amount,BigInt(quote.maxFee),route);
+      const expected = sourceJar ? burnEthereumJar(sourceJar,amount,BigInt(quote.maxFee),deadline)
+        : deliveryCall(action,recipient,amount,BigInt(quote.maxFee),route);
       if (!isAddressEqual(result.to,expected.to) || result.data !== expected.data) {
         throw new Error("The transaction details differ from the delivery you reviewed.");
       }
       const hash = await sendTreasuryTransaction(owner,expected.to,expected.data,0n,config.sourceChain);
       if (action === "approve") setApproval(hash);
       else {
-        if (conversionHash) remember(key+".conversion."+hash.toLowerCase(),conversionHash);
+        if (conversionHash && !sourceJar) remember(key+".conversion."+hash.toLowerCase(),conversionHash);
         beginTracking(hash);
         setReview(null); setRevision(null); setAmount(""); setConversionHash(undefined);
       }
@@ -214,9 +222,9 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
     if (!isHash(input)) { setError("Enter a valid transaction hash."); return; }
     await run(async ()=>{
       const hash = source ?? input;
-      const result = await request({action:"track",sourceHash:hash,...(source ? {destinationHash:input} : {conversionHash})});
+      const result = await request({action:"track",sourceHash:hash,...(source ? {destinationHash:input} : {conversionHash:sourceJar ? undefined : conversionHash})});
       if (!source) {
-        if (conversionHash && result.state === "source_pending") remember(key+".conversion."+hash.toLowerCase(),conversionHash);
+        if (conversionHash && !sourceJar && result.state === "source_pending") remember(key+".conversion."+hash.toLowerCase(),conversionHash);
         beginTracking(hash);
       }
       if (source && result.state === "destination_pending") remember(key+".mint."+hash.toLowerCase(),input);
@@ -247,7 +255,7 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
   return <section className="jar-settlement delivery-panel" aria-labelledby={titleId}>
     <header className="vault-head"><div className="desk-delivery-title"><TokenMark symbol="USDC" size={38} /><div><h2 id={titleId} tabIndex={-1}>{destinationVault
       ? `Deliver ${route==="arc-base" ? "Arc" : "Ethereum Sepolia"} USDC to your Base vault` : "Cross-chain delivery"}</h2>
-      <p>{destinationVault ? `Bridge test USDC held in your ${config.sourceName} wallet. Confirmed USDC arrives in your Base claim balance.` :
+      <p>{destinationVault ? `Bridge test USDC held in your ${config.sourceName} ${sourceJar ? "jar" : "wallet"}. Confirmed USDC arrives in your Base claim balance.` :
         "Move test USDC from your Base Sepolia wallet to an Ethereum Sepolia treasury address."}</p>
     </div></div><a className="treasury-link" href="#vault-balance-title">Go to claim balance</a></header>
     <div className="delivery-grid">
@@ -266,23 +274,28 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
               onChange={event=>{setFeeLimit(event.target.value);setReview(null);}} />
           </label>}
         </div>
-        {conversionHash && <p>Using full proceeds from <a className="treasury-link" href={config.sourceExplorer+conversionHash}
+        {conversionHash && !sourceJar && <p>Using full proceeds from <a className="treasury-link" href={config.sourceExplorer+conversionHash}
           target="_blank" rel="noreferrer">verified Uniswap conversion ↗</a></p>}
         <p>{!destinationVault && "Claim from the Base payout vault first if the fees are still there. "}1Shot shows any wallet transaction charges separately.</p>
         <div className="vault-actions">
+          {sourceJar && sourceJarBalance && BigInt(sourceJarBalance)>0n && <button type="button" disabled={busy}
+            onClick={()=>{setAmount(formatUnits(BigInt(sourceJarBalance),6));setReview(null);setApproval(null);}}>
+            Use jar balance
+          </button>}
           <button type="submit" className={review ? "workspace-secondary" : "workspace-primary"} disabled={busy}>{review ? "Refresh delivery quote" : "Get delivery quote"}</button>
-          {review && !overLimit && !review.quote.walletBlocked && BigInt(review.quote.balance)>=review.amount && !(approval && BigInt(review.quote.allowance)<review.amount) &&
+          {review && !overLimit && !review.quote.walletBlocked && BigInt(review.quote.balance)>=review.amount &&
+            (sourceJar || !(approval && BigInt(review.quote.allowance)<review.amount)) &&
             <button type="button" className="workspace-primary" disabled={busy} onClick={()=>void sendSource()}>
-              {BigInt(review.quote.allowance)<review.amount ? "Approve USDC in 1Shot" : "Confirm delivery in 1Shot"}
+              {!sourceJar && BigInt(review.quote.allowance)<review.amount ? "Approve USDC in 1Shot" : "Confirm delivery in 1Shot"}
             </button>}
           {revision!==null && <button type="button" disabled={busy} onClick={()=>{setRevision(null);setReview(null);setApproval(null);setError("");}}>Cancel agent review</button>}
         </div>
         {review && <dl className="treasury-facts">
-          <div><dt>{config.sourceName} wallet balance</dt><dd>{usdc(review.quote.balance)}</dd></div>
+          <div><dt>{config.sourceName} {sourceJar ? "jar" : "wallet"} balance</dt><dd>{usdc(review.quote.balance)}</dd></div>
           <div><dt>Maximum Circle fee</dt><dd>{usdc(review.quote.maxFee)}</dd></div>
           {!feeConsumesAmount && <div><dt>Minimum after Circle fee</dt><dd>{usdc(review.amount-BigInt(review.quote.maxFee))}</dd></div>}
         </dl>}
-        {review && BigInt(review.quote.balance)<review.amount && <p role="status">Your {config.sourceName} wallet needs more test USDC for this transfer.</p>}
+        {review && BigInt(review.quote.balance)<review.amount && <p role="status">The selected source needs more test USDC for this transfer.</p>}
         {overLimit && <p role="status">{feeConsumesAmount ? "Wait. The maximum Circle fee would use the entire transfer."
           : `Wait. The maximum Circle fee exceeds your ${feeLimit}% limit.`}</p>}
         {review?.quote.walletBlocked && <p role="status">1Shot’s Arc gas estimator cannot reach its RPC. Refresh the quote to check again.</p>}
@@ -339,6 +352,6 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
       </div>
     </div>
     {!destinationVault && <DeliveryAuthorization owner={owner} />}
-    {route === "ethereum-base" && <DeliveryAuthorization owner={owner} route={route} vault={destinationVault} />}
+    {route === "ethereum-base" && !sourceJar && <DeliveryAuthorization owner={owner} route={route} vault={destinationVault} />}
   </section>;
 }

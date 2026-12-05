@@ -6,34 +6,43 @@ import { swapVenues } from "../../lib/swap-types";
 import { NetworkMark, networkNames, TokenMark } from "./workspace-assets";
 import type { Operations } from "../../lib/operations";
 import type { Dashboard } from "../../lib/dashboard";
-import type { RunTrade } from "../../lib/swap-run-types";
+import type { SwapRunView } from "../../lib/swap-run";
 
 const date = new Intl.DateTimeFormat("en",{month:"short",day:"numeric",timeZone:"UTC"});
 const dayLabel = (day:number) => date.format(new Date(day*86_400_000));
 
-export function OperationsCharts({ operations, network, onNetwork, projectTrades }: {
+export function OperationsCharts({ operations, network, onNetwork, projectRuns }: {
   operations: Dashboard; network: number; onNetwork: (network: number) => void;
-  projectTrades?: RunTrade[];
+  projectRuns: SwapRunView[];
 }) {
   const [range,setRange] = useState(7);
   const chain = swapVenues[network].chain;
   const [selected,setSelected] = useState<number|null>(null);
+  const [projectFees,setProjectFees] = useState(true);
   const venue = swapVenues.find(item=>item.chain===chain) ?? swapVenues[0];
   const end = operations.day;
   const start = end-range+1;
+  const runReceipts = projectRuns.filter(run=>(run.plan.chain ?? swapVenues[0].chain)===chain)
+    .flatMap(run=>[...run.trades].reverse());
+  const datedTrades = runReceipts.flatMap(trade=>trade.time===undefined ? [] : [{...trade,day:Math.floor(trade.time/86_400)}]);
+  const showProjectFees = projectFees && datedTrades.length>0;
   const byDay = new Map(operations.fees.filter(fee=>fee.chain===chain).map(fee=>[fee.day,fee]));
   const days = Array.from({length:range},(_,i)=>{
     const day = start+i;
+    if (showProjectFees) {
+      const trades = datedTrades.filter(trade=>trade.day===day);
+      return {day,amount:trades.reduce((sum,trade)=>sum+BigInt(trade.fee),0n),count:trades.length};
+    }
     const entry = byDay.get(day);
     return {day,amount:BigInt(entry?.amount ?? "0"),count:entry?.count ?? 0};
   });
   const peak = days.reduce((highest,row)=>row.amount>highest ? row.amount : highest,0n);
   const total = days.reduce((sum,row)=>sum+row.amount,0n);
   const point = days.find(row=>row.day===selected) ?? [...days].reverse().find(row=>row.count>0) ?? days.at(-1)!;
-  const asset = "test "+venue.wrappedSymbol;
+  const asset = "test "+(showProjectFees ? "USDC" : venue.wrappedSymbol);
+  const formatFee = (amount:bigint) => formatUnits(amount,showProjectFees ? 6 : 18);
 
   const receipts = operations.latest.filter(receipt => receipt?.chain === chain);
-  const runReceipts = network === 0 ? [...(projectTrades ?? [])].reverse() : [];
   const balance = operations.balances.find(item => item.chain === chain);
   return <div className="desk-network-workbench">
     <div className="desk-control-row"><h2>{networkNames[network]} holdings</h2>
@@ -61,18 +70,24 @@ export function OperationsCharts({ operations, network, onNetwork, projectTrades
         </label>
       </div>
       <div className="operations-chart-head operations-period">
-        <p><strong>{formatEther(total)}</strong> {asset}</p>
+        <p><strong>{formatFee(total)}</strong> {asset}</p>
         <div role="group" aria-label="Fee history period">
           {[7,30].map(days=><button type="button" key={days} aria-pressed={days===range}
             onClick={()=>{setRange(days);setSelected(null);}}>{days}D</button>)}
         </div>
       </div>
+      {datedTrades.length>0 && <label className="operations-network">Fee asset
+        <select value={showProjectFees ? "project" : "wallet"} onChange={event=>{setProjectFees(event.target.value==="project");setSelected(null);}}>
+          <option value="project">Project swaps · test USDC</option>
+          <option value="wallet">Manual swaps · test {venue.wrappedSymbol}</option>
+        </select>
+      </label>}
       {peak > 0n ? <>
-        <p className="operations-point" aria-live="polite">{dayLabel(point.day)} · {formatEther(point.amount)} {asset} · {point.count} {point.count === 1 ? "receipt" : "receipts"}</p>
+        <p className="operations-point" aria-live="polite">{dayLabel(point.day)} · {formatFee(point.amount)} {asset} · {point.count} {point.count === 1 ? "receipt" : "receipts"}</p>
         <div className="operations-bars" aria-label="Daily fee amounts">
           {days.map(row=><button key={row.day} type="button" aria-pressed={row.day===point.day}
-            title={dayLabel(row.day)+" · "+formatEther(row.amount)+" "+asset}
-            aria-label={dayLabel(row.day)+", "+formatEther(row.amount)+" "+asset}
+            title={dayLabel(row.day)+" · "+formatFee(row.amount)+" "+asset}
+            aria-label={dayLabel(row.day)+", "+formatFee(row.amount)+" "+asset}
             onClick={()=>setSelected(row.day)}>
             <span style={{height:Math.max(row.amount>0n ? 3 : 0,Number(row.amount*100n/peak))+"%"}} />
           </button>)}

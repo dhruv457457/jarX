@@ -4,14 +4,17 @@ export const recordingSwapCount = 10;
 export type RecordingPool = { address: Address; token: Address; symbol: string };
 export type RunTrade = { hash: Hex; block: string; fee: string; output: string; symbol: string; time?: number };
 export type RunAllowance = { token: Address; label: string; amount: string; kind: "token" | "permit"; expiration?: number };
+export type RecordingChain = 84532 | 11155111;
 export type RunPlan = {
-  trader: Address; buyer: Address; jar: Address; vault: Address; pools: RecordingPool[];
-  amount: string; fee: string; minimum: string[]; price: string; payout: string;
-  gasCap: string; buyerGasCap: string; releaseNonce: string; estimatedGas: string; buyerCost: string;
+  trader: Address; jar: Address; vault: Address; pools: RecordingPool[];
+  amount: string; fee: string; minimum: string[]; gasCap: string; estimatedGas: string;
   inputToken?: Address;
   settlementIssue?: string;
   allowances?: RunAllowance[];
-};
+} & (
+  {chain?:84532;buyer:Address;price:string;payout:string;buyerGasCap:string;releaseNonce:string;buyerCost:string}
+  | {chain:11155111;bridgeFee?:string}
+);
 export type SwapRun = {
   id: string;
   state: "running" | "waiting" | "collected" | "settled" | "stopped" | "failed";

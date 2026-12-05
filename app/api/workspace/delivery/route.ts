@@ -6,6 +6,8 @@ import {networkClient} from "../../../../lib/networks";
 import {requestOrigin,sessionOwner} from "../../../../lib/session-request";
 import {SetupNotice} from "../../../../lib/treasury-chain";
 import {arcWalletRpcUnavailable} from "../../../../lib/arc-relayer";
+import {verifiedEthereumJar} from "../../../../lib/ethereum-jar";
+import {burnEthereumJar} from "../../../../lib/ethereum-jar-types";
 import {runTreasuryCheck} from "../../../../lib/treasury-agent";
 import {availableConversion,deliveryHistory,workspaceState} from "../../../../lib/workspace-store";
 
@@ -38,6 +40,11 @@ export async function POST(request:NextRequest) {
   const intoVault = route !== "base-ethereum";
   const body = await request.json().catch(()=>null);
   const conversionHash:Hex|undefined = body?.conversionHash;
+  const sourceJar = body?.sourceJar;
+  if (sourceJar !== undefined && (route !== "ethereum-base" || typeof sourceJar !== "string" ||
+      !isAddress(sourceJar,{strict:false}) || conversionHash)) {
+    return json({error:"Choose a verified Ethereum fee jar."},400);
+  }
   if (conversionHash !== undefined && (route !== "ethereum-base" || typeof conversionHash !== "string" || !isHash(conversionHash))) {
     return json({error:"Choose a verified Ethereum conversion receipt."},400);
   }
@@ -75,6 +82,10 @@ export async function POST(request:NextRequest) {
     }
     const recipient = getAddress(body.recipient);
     const amount = BigInt(body.amount);
+    const jar = sourceJar ? getAddress(sourceJar.toLowerCase()) : undefined;
+    if (jar && (!await verifiedEthereumJar(owner,job.proof.vault,jar) || body.action === "approve")) {
+      return json({error:"Choose a fee jar owned by this wallet and linked to your Base vault."},409);
+    }
     if (conversionHash && (await availableConversion(owner,conversionHash))?.received !== body.amount) {
       return json({error:"Choose the full verified conversion amount, or remove the conversion from this delivery."},409);
     }
@@ -89,7 +100,7 @@ export async function POST(request:NextRequest) {
         !isAddressEqual(checked.delivery.recipient,recipient) || checked.amount !== body.amount || checked.expiresAt*1000 <= Date.now())) {
       return json({error:"The delivery rule or amount changed. Check the agent’s rule again before signing."},409);
     }
-    const quote = checked?.delivery?.quote ?? await getDeliveryQuote(owner,amount,route);
+    const quote = checked?.delivery?.quote ?? await getDeliveryQuote(jar ?? owner,amount,route);
     if (BigInt(quote.maxFee) >= amount && (!intoVault || body.action !== "quote")) {
       return json({error:"Enter an amount above the quoted delivery fee."},409);
     }
@@ -99,15 +110,19 @@ export async function POST(request:NextRequest) {
       const walletBlocked = await arcWalletRpcUnavailable(owner,deliveryCall(next,recipient,amount,BigInt(quote.maxFee),route));
       return json({...quote,walletBlocked});
     }
-    if (BigInt(quote.balance) < amount) return json({error:`Your ${config.sourceName} wallet has insufficient test USDC.`},409);
+    if (BigInt(quote.balance) < amount) return json({error:`Your ${config.sourceName} ${jar ? "jar" : "wallet"} has insufficient test USDC.`},409);
     if (typeof body.maxFee !== "string" || !/^\d{1,18}$/.test(body.maxFee) ||
         BigInt(body.maxFee) >= amount || BigInt(body.maxFee) < BigInt(quote.estimatedFee) ||
         (checked && BigInt(body.maxFee) > BigInt(quote.maxFee)) ||
         (intoVault && (BigInt(body.maxFee) > BigInt(quote.maxFee) || BigInt(body.maxFee)*10_000n>amount*BigInt(feeLimitBps)))) {
       return json({error:"The forward fee changed. Get a fresh quote before signing."},409);
     }
-    if (body.action === "burn" && BigInt(quote.allowance) < amount) return json({error:"Confirm the USDC approval first."},409);
-    const call = deliveryCall(body.action,recipient,amount,BigInt(body.maxFee),route);
+    if (!jar && body.action === "burn" && BigInt(quote.allowance) < amount) return json({error:"Confirm the USDC approval first."},409);
+    if (jar && (!Number.isSafeInteger(body.deadline) || body.deadline<=Date.now()/1000 || body.deadline>quote.expiresAt/1000)) {
+      return json({error:"Refresh the jar delivery quote before signing."},409);
+    }
+    const call = jar ? burnEthereumJar(jar,amount,BigInt(body.maxFee),body.deadline)
+      : deliveryCall(body.action,recipient,amount,BigInt(body.maxFee),route);
     await networkClient(config.sourceChain).call({...call,account:owner});
     if (arc && await arcWalletRpcUnavailable(owner,call)) {
       return json({error:"1Shot’s Arc gas estimator cannot reach its RPC. Refresh the quote to check again."},409);

@@ -7,11 +7,13 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { estimateBaseFees } from "../lib/base-cost";
-import { permit2, permitAbi, positionManager, recordingFactory, recordingFactoryAbi, recordingPoolFee,
+import { permit2, permitAbi, recordingNetworks, recordingFactoryAbi, recordingPoolFee,
   recordingDollar, recordingFee, recordingTokenNames } from "../lib/recording-pools";
-import { swapRouter } from "../lib/swap-types";
+import { networkClient } from "../lib/networks";
 import { baseClient } from "../lib/treasury-chain";
-import { baseTestId, testUsdc } from "../lib/treasury-types";
+import { sepoliaId } from "../lib/delivery-types";
+import { ethereumJarFactory } from "../lib/ethereum-jar";
+import { baseTestId } from "../lib/treasury-types";
 import { recordingSwapCount } from "../lib/swap-run-types";
 
 const positions = parseAbi([
@@ -23,9 +25,17 @@ const poolAbi = parseAbi(["function liquidity() view returns (uint128)"]);
 type Intent = {hash:Hex; raw:Hex; gasBudget:string; nonce:number; target?:Address};
 
 const {values} = parseArgs({options:{execute:{type:"boolean"},seed:{type:"string"},"max-gas-eth":{type:"string"},
-  "project-dollar":{type:"boolean"},"fund-wallets":{type:"boolean"}}});
-const seedArg = values.seed ?? "25";
-const tradeArg = process.env.JARX_RECORDING_USDC_PER_SWAP ?? "10";
+  ethereum:{type:"boolean"},"project-dollar":{type:"boolean"},"fund-wallets":{type:"boolean"}}});
+const chain = values.ethereum ? sepoliaId : baseTestId;
+const network = values.ethereum ? "Ethereum Sepolia" : "Base Sepolia";
+const {factory:recordingFactory,positionManager,router:swapRouter,usdc:testUsdc} = recordingNetworks[chain];
+const prefix = values.ethereum ? "JARX_ETH_RECORDING" : "JARX_RECORDING";
+if (values.ethereum && (!values["project-dollar"] || values["fund-wallets"])) {
+  throw new Error("Ethereum recording uses --project-dollar with a dedicated trader.");
+}
+const seedArg = values.seed ?? (values.ethereum ? "2000" : "25");
+const tradeArg = values.ethereum ? process.env.JARX_ETH_RECORDING_AMOUNT ?? "80"
+  : process.env.JARX_RECORDING_USDC_PER_SWAP ?? "10";
 if (!/^\d{1,7}(\.\d{1,6})?$/.test(seedArg) || !/^\d{1,3}(\.\d{1,6})?$/.test(tradeArg)) {
   throw new Error("Use a positive amount for liquidity and each swap.");
 }
@@ -35,22 +45,23 @@ if (!seed || !volume) throw new Error("Both the seed and swap amounts must be po
 const capArg = values["max-gas-eth"] ?? "0.01";
 if (!/^0\.\d{1,18}$/.test(capArg)) throw new Error("Use a positive ETH gas cap below 1.");
 const cap = parseEther(capArg);
-const key = process.env.JARX_RECORDING_TRADER_KEY;
-if (!key || !isHash(key)) throw new Error("Configure a dedicated JARX_RECORDING_TRADER_KEY first.");
+const key = process.env[prefix+"_TRADER_KEY"];
+if (!key || !isHash(key)) throw new Error("Configure a dedicated "+prefix+"_TRADER_KEY first.");
 const trader = privateKeyToAccount(key);
 const funding = values["fund-wallets"] ? fundingWallets() : [];
-const client = baseClient();
-if (await client.getChainId() !== baseTestId) throw new Error("Use a Base Sepolia RPC.");
+const client = networkClient(chain);
+if (await client.getChainId() !== chain) throw new Error("Use a "+network+" RPC.");
 
-const directory = join(process.env.JARX_DEPLOYMENTS_DIR ?? join(process.cwd(),"deployments"),
-  ".intents","recording",trader.address,...(values["project-dollar"] ? ["project-dollar"] : []),seed.toString(),volume.toString());
+const deployments = process.env.JARX_DEPLOYMENTS_DIR ?? join(process.cwd(),"deployments");
+const directory = join(deployments,".intents","recording",...(values.ethereum ? ["ethereum"] : []),
+  trader.address,...(values["project-dollar"] ? ["project-dollar"] : []),seed.toString(),volume.toString());
 const [balance,eth] = await Promise.all([
   client.readContract({address:testUsdc,abi:erc20Abi,functionName:"balanceOf",args:[trader.address]}),
   client.getBalance({address:trader.address}),
 ]);
 const fundUsdc = funding.reduce((total,wallet)=>total+wallet.usdc,0n);
 const required = (values["project-dollar"] ? recordingFee(amount)*BigInt(recordingSwapCount) : seed*2n+volume)+fundUsdc;
-console.log(JSON.stringify({network:"Base Sepolia",trader:trader.address,seedPerPool:formatUnits(seed,6),
+console.log(JSON.stringify({network,trader:trader.address,seedPerPool:formatUnits(seed,6),
   inputAsset:values["project-dollar"] ? "jxUSD" : "Circle test USDC",runVolume:formatUnits(volume,6),
   freshSetupRequiresTestUsdc:formatUnits(required,6),testUsdc:formatUnits(balance,6),
   funding:funding.map(wallet=>({role:wallet.role,address:wallet.address,testUsdc:formatUnits(wallet.usdc,6),
@@ -59,6 +70,7 @@ console.log(JSON.stringify({network:"Base Sepolia",trader:trader.address,seedPer
 if (values.execute) await provision();
 
 async function provision() {
+  if (eth === 0n) throw new Error("The trader needs "+network+" test ETH to broadcast.");
   await mkdir(directory,{recursive:true});
   if (balance < required && !await readIntent("pool-0") && !await readIntent("pool-1")) {
     throw new Error("The trader needs enough Circle test USDC for the selected setup, funding, and trades.");
@@ -72,14 +84,15 @@ async function provision() {
     if (!intent) {
       const block = await client.getBlock();
       const [[fees,l1],gasUsed,nonce,balance] = await Promise.all([
-        estimateBaseFees(client,block.number),client.estimateGas({account:trader.address,to,data,value}),
+        chain===baseTestId ? estimateBaseFees(baseClient(),block.number) : client.estimateFeesPerGas().then(fees=>[fees,0n] as const),
+        client.estimateGas({account:trader.address,to,data,value}),
         client.getTransactionCount({address:trader.address,blockTag:"pending"}),client.getBalance({address:trader.address}),
       ]);
-      if (!fees || l1 === null) throw new Error("Base network fees are unavailable.");
+      if (!fees || l1 === null) throw new Error(network+" network fees are unavailable.");
       const gas = gasUsed*12n/10n;
       const gasBudget = gas*fees.maxFeePerGas+l1;
-      if (reserved+gasBudget > cap || balance < gasBudget+value) throw new Error("Insufficient Base Sepolia test ETH for setup.");
-      const raw = await trader.signTransaction({type:"eip1559",chainId:baseTestId,to,data,gas,nonce,value,
+      if (reserved+gasBudget > cap || balance < gasBudget+value) throw new Error("Setup exceeds the "+network+" test ETH balance or gas cap.");
+      const raw = await trader.signTransaction({type:"eip1559",chainId:chain,to,data,gas,nonce,value,
         maxFeePerGas:fees.maxFeePerGas,maxPriorityFeePerGas:fees.maxPriorityFeePerGas});
       intent = {hash:keccak256(raw),raw,gasBudget:String(gasBudget),nonce,
         target:to ?? getContractAddress({from:trader.address,nonce:BigInt(nonce)})};
@@ -115,6 +128,14 @@ async function provision() {
     encodeFunctionData({abi:erc20Abi,functionName:"approve",args:[spender,amount]}),token);
   const deploy = (label:string,names:readonly [string,string]) =>
     send(label,encodeDeployData({abi:artifact.abi,bytecode:artifact.bytecode.object,args:names}));
+  if (values.ethereum && !await ethereumJarFactory()) {
+    const jarArtifact = JSON.parse(await readFile(new URL("../out/EthereumFeeJarFactory.sol/EthereumFeeJarFactory.json",import.meta.url),"utf8"));
+    const address = await send("ethereum-jar-factory",encodeDeployData({abi:jarArtifact.abi,bytecode:jarArtifact.bytecode.object}));
+    const code = await client.getCode({address});
+    if (!code || code === "0x") throw new Error("The Ethereum jar factory has no deployed code.");
+    await writeFile(join(deployments,"ethereum-sepolia-jar-factory.json"),
+      JSON.stringify({chainId:chain,address,codeHash:keccak256(code)},null,2)+"\n",{flag:"wx"});
+  }
   const input = values["project-dollar"] ? await deploy("input-token",recordingDollar) : testUsdc;
   for (const [index,names] of recordingTokenNames.entries()) {
     const token = await deploy("token-"+index,names);
@@ -154,8 +175,9 @@ async function provision() {
         args:[address,index === 0 ? usdc : 100_000_000n]}),token);
     }
   }
-  console.log("JARX_RECORDING_TOKENS="+tokens.join(","));
-  if (values["project-dollar"]) console.log("JARX_RECORDING_INPUT_TOKEN="+input);
+  console.log(prefix+"_TOKENS="+tokens.join(","));
+  if (values["project-dollar"]) console.log(prefix+"_INPUT_TOKEN="+input);
+  if (values.ethereum) console.log(prefix+"_AMOUNT="+tradeArg);
 }
 
 function fundingWallets() {
