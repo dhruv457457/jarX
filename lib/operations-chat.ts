@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { formatEther } from "viem";
 import { readMarketHistory, type MarketAsset } from "./market";
+import { deliveryRoutes } from "./delivery-types";
 import { usdcLabel, type Operations } from "./operations";
 import { swapVenue } from "./swap-types";
 import { reserveChatCall } from "./workspace-store";
@@ -118,9 +119,10 @@ async function readAnswer(topic:Topic,question:string,operations:Operations): Pr
       return {topic,text:claimable+" "+payoutNext,links:[{label:"Open payout controls",href:"#vault-balance-title"}]};
     case "delivery": {
       const transfer = pending ?? lastDelivery;
+      const route = deliveryRoutes[transfer?.route ?? "base-ethereum"];
       return {topic,text:deliveryNext,links:transfer ? [
-        {label:"Base source receipt",href:"https://sepolia.basescan.org/tx/"+transfer.sourceHash},
-        ...(transfer.destinationHash ? [{label:"Ethereum destination receipt",href:"https://sepolia.etherscan.io/tx/"+transfer.destinationHash}] : []),
+        {label:route.sourceName+" source receipt",href:route.sourceExplorer+transfer.sourceHash},
+        ...(transfer.destinationHash ? [{label:route.destinationName+" destination receipt",href:route.destinationExplorer+transfer.destinationHash}] : []),
       ] : []};
     }
     case "summary": {

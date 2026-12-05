@@ -187,6 +187,10 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
       <VaultBalance key={proof.vault} proof={proof} settlementVersion={settlementVersion} onClaim={refreshSettlement}
         onReviewDelivery={setDeliveryReview} />
       <TreasuryDelivery owner={owner} proposal={deliveryReview} historyRefresh={settlementVersion} />
+      <details id="arc-to-base" className="contract-details arc-delivery">
+        <summary>Arc to Base vault</summary>
+        <TreasuryDelivery owner={owner} arcVault={proof.vault} historyRefresh={settlementVersion} onVaultCredit={refreshSettlement} />
+      </details>
       {sources}
     </CreatedTreasury> : choice === "create" ? <SetupReview data={state} busy={busy} walletOpen={walletOpen}
       onCreate={()=>void action(create)} onSave={()=>void action(()=>call("start"))}

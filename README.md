@@ -92,6 +92,12 @@ Open **In your fee jar** and select **Check buyer decision**. The buyer values W
 - To buy one qualifying basket, set a separate funded `JARX_BUYER_PRIVATE_KEY` in the ignored environment and add `--execute --max-usdc 25 --max-gas-eth 0.001` to the same command. The buyer uses Base Sepolia, approves the exact amount, rechecks the basket before bidding, and verifies the vault credit and received tokens. Actual L1 fees can change while a transaction is pending.
 - If submission is uncertain, rerun against the same wallet and collector to reconcile the saved hash. A pending or unverified transaction blocks another send. The buyer receives the released assets. Buyer resale execution is future work.
 
+### Deliver Arc USDC to the Base vault
+
+Open **Arc to Base vault** in a created treasury. Enter an amount from the connected wallet’s Arc test USDC balance and set the maximum Circle fee percentage. JarX fixes the destination to your Base payout vault. A quote above the fee limit stays in **Wait**. 1Shot shows its own transaction charges during approval.
+
+Approve the exact amount and refresh the quote before confirming the transfer. JarX follows the Arc burn, Circle attestation and Base mint. Once it verifies the vault credit, **Available to claim** refreshes. Use **Recover a delivery** with the Arc transaction hash to pick up an existing transfer. The wallet must be able to estimate gas and submit on Arc. [Circle CCTP addresses](https://developers.circle.com/cctp/references/contract-addresses)
+
 ### Base Sepolia treasury agent
 
 `npm run treasury:watch` refreshes basket and payout decisions for enabled workspaces. The separate delivery worker reconciles receipts and executes grants.

@@ -8,13 +8,17 @@ import {deliveryPermissionAbi} from "../lib/delivery-permission-types";
 import {quoteWeth} from "../lib/swap-chain";
 import {baseClient} from "../lib/treasury-chain";
 import {baseTestId} from "../lib/treasury-types";
-import {deliveryInTransit,deliveryPendingRows,enabledDeliveryRules,treasuryAgent,withDeliveryOperator} from "../lib/workspace-store";
+import {deliveryInTransit,deliveryPendingRows,enabledDeliveryRules,treasuryAgent,withDeliveryOperator,workspaceState} from "../lib/workspace-store";
 
 const minimum = (values:bigint[])=>values.reduce((a,b)=>a<b?a:b);
 
 async function refreshReceipts() {
-  for (const {owner,sourceHash} of await deliveryPendingRows()) {
-    try { await refreshDelivery(owner,sourceHash); }
+  for (const {owner,sourceHash,route} of await deliveryPendingRows()) {
+    try {
+      const vault = route==="arc-base" ? (await workspaceState(owner)).job?.proof?.vault : undefined;
+      if (route==="arc-base" && !vault) continue;
+      await refreshDelivery(owner,sourceHash,undefined,route,vault);
+    }
     catch { console.error("Delivery receipt check deferred",sourceHash); }
   }
 }

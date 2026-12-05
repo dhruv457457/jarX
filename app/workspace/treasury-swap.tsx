@@ -268,7 +268,7 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
       </> : balanceError ? <p role="status">Balance unavailable. <button type="button" onClick={()=>setRetry(value=>value+1)}>Retry</button></p>
         : <p role="status">Checking balance…</p>}
       {venue.chain !== 84532 && <p>{venue.version === 4
-        ? "Held on Arc. Review these funds before moving them to your Base treasury."
+        ? <>Held on Arc. <a className="treasury-link" href="#arc-to-base">Review Arc to Base delivery</a></>
         : "Held on Ethereum Sepolia. WETH needs conversion to USDC before Circle delivery."}</p>}
     </section>
     <section className="swap-activity" aria-label={venue.network + " fee activity"}>

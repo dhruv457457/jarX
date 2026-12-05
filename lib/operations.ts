@@ -67,7 +67,8 @@ export async function runOperationsChecks(proof: TreasuryProof, trackDelivery: b
   const checks = [
     {label:"Basket buyer",run:async()=>saveBuyerReview(owner,buyerReview(await checkBuyer(proof)))},
     ...(agent.rule?.enabled ? [{label:"Payout rule",run:()=>runTreasuryCheck(proof)}] : []),
-    ...(pending ? [{label:"Delivery receipt",run:()=>refreshDelivery(owner,pending.sourceHash)}] : []),
+    ...(pending ? [{label:"Delivery receipt",run:()=>refreshDelivery(owner,pending.sourceHash,undefined,
+      pending.route,pending.route==="arc-base" ? proof.vault : undefined)}] : []),
   ];
   const results = await Promise.allSettled(checks.map(check=>check.run()));
   return checks.filter((_,index)=>results[index].status === "rejected").map(check=>check.label);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {concat,encodeAbiParameters,encodeEventTopics,erc20Abi,padHex,parseAbiParameters,toHex,zeroAddress,zeroHash,type Hex} from "viem";
 import {attestDelivery,deliveryMint,deliverySource} from "../lib/delivery";
-import {forwardingHook,messageTransmitter,messengerAbi,sepoliaUsdc,tokenMessenger,transmitterAbi} from "../lib/delivery-types";
+import {deliveryCall,deliveryRoutes,forwardingHook,messageTransmitter,messengerAbi,sepoliaUsdc,tokenMessenger,transmitterAbi,type DeliveryRoute} from "../lib/delivery-types";
 import {testUsdc} from "../lib/treasury-types";
 
 const sender = "0x000000000000000000000000000000000000000a";
@@ -13,23 +13,26 @@ const nonce = toHex(42n,{size:32});
 const pad = (value:Hex)=>padHex(value,{size:32});
 const u32 = (value:number)=>toHex(value,{size:4});
 const u256 = (value:bigint)=>toHex(value,{size:32});
-const header = (id:Hex, finality:number)=>concat([
-  u32(1),u32(6),u32(0),id,pad(tokenMessenger),pad(tokenMessenger),zeroHash,u32(2000),u32(finality),
+const header = (id:Hex, finality:number,route:DeliveryRoute="base-ethereum")=>concat([
+  u32(1),u32(deliveryRoutes[route].sourceDomain),u32(deliveryRoutes[route].destinationDomain),id,
+  pad(tokenMessenger),pad(tokenMessenger),zeroHash,u32(2000),u32(finality),
 ]);
-const body = (receiver:Hex,actualFee:bigint)=>concat([
-  u32(1),pad(testUsdc),pad(receiver),u256(amount),pad(sender),u256(maxFee),u256(actualFee),zeroHash,forwardingHook,
+const body = (receiver:Hex,actualFee:bigint,route:DeliveryRoute="base-ethereum")=>concat([
+  u32(1),pad(deliveryRoutes[route].sourceToken),pad(receiver),u256(amount),pad(sender),
+  u256(maxFee),u256(actualFee),zeroHash,forwardingHook,
 ]);
 const sourceMessage = concat([header(zeroHash,0),body(recipient,0n)]);
 const txHash = ("0x"+"a".repeat(64)) as Hex;
-const source = deliverySource([
+const sourceLogs = (route:DeliveryRoute) => [
   {address:messageTransmitter,topics:encodeEventTopics({abi:transmitterAbi,eventName:"MessageSent"}),
-    data:encodeAbiParameters(parseAbiParameters("bytes"),[sourceMessage]),logIndex:0,
+    data:encodeAbiParameters(parseAbiParameters("bytes"),[concat([header(zeroHash,0,route),body(recipient,0n,route)])]),logIndex:0,
     blockHash:txHash,transactionHash:txHash,blockNumber:10n,transactionIndex:0,removed:false},
-  {address:tokenMessenger,topics:encodeEventTopics({abi:messengerAbi,eventName:"DepositForBurn",args:{burnToken:testUsdc,depositor:sender,minFinalityThreshold:2000}}),
+  {address:tokenMessenger,topics:encodeEventTopics({abi:messengerAbi,eventName:"DepositForBurn",args:{burnToken:deliveryRoutes[route].sourceToken,depositor:sender,minFinalityThreshold:2000}}),
     data:encodeAbiParameters(parseAbiParameters("uint256,bytes32,uint32,bytes32,bytes32,uint256,bytes"),
-      [amount,pad(recipient),0,pad(tokenMessenger),zeroHash,maxFee,forwardingHook]),logIndex:1,
+      [amount,pad(recipient),deliveryRoutes[route].destinationDomain,pad(tokenMessenger),zeroHash,maxFee,forwardingHook]),logIndex:1,
     blockHash:txHash,transactionHash:txHash,blockNumber:10n,transactionIndex:0,removed:false},
-] as Parameters<typeof deliverySource>[0],sender);
+] as Parameters<typeof deliverySource>[0];
+const source = deliverySource(sourceLogs("base-ethereum"),sender);
 assert.ok(source);
 assert.equal(source.recipient.toLowerCase(),recipient);
 assert.equal(attestDelivery(source,concat([header(nonce,2000),body(sender,fee)])),null);
@@ -51,4 +54,16 @@ assert.ok(deliveryMint(mintLogs,source,attested));
 assert.equal(deliveryMint(mintLogs,source,{...attested,nonce:toHex(43n,{size:32})}),false);
 assert.equal(deliveryMint([{...mintLogs[0],address:testUsdc},mintLogs[1]],source,attested),false);
 assert.equal(deliveryMint(mintLogs,source,{...attested,received:amount}),false);
-console.log("PASS CCTP burn, attestation and destination mint matching, with recipient, finality, fee, nonce and token checks.");
+const arcSource = deliverySource(sourceLogs("arc-base"),sender,"arc-base");
+assert.ok(arcSource);
+assert.equal(deliverySource(sourceLogs("arc-base"),sender),null);
+assert.equal(deliverySource(sourceLogs("arc-base"),recipient,"arc-base"),null);
+assert.equal(attestDelivery(arcSource,concat([header(nonce,2000,"arc-base"),body(sender,fee,"arc-base")])),null);
+const arcAttested = attestDelivery(arcSource,concat([header(nonce,2000,"arc-base"),body(recipient,fee,"arc-base")]));
+assert.ok(arcAttested);
+const arcMintLogs = [{...mintLogs[0],address:testUsdc},{...mintLogs[1],
+  data:encodeAbiParameters(parseAbiParameters("uint32,bytes32,bytes"),[26,pad(tokenMessenger),arcAttested.body])}];
+assert.equal(deliveryMint(mintLogs,arcSource,arcAttested),false);
+assert.ok(deliveryMint(arcMintLogs,arcSource,arcAttested));
+assert.equal(deliveryCall("approve",recipient,amount,maxFee,"arc-base").to,deliveryRoutes["arc-base"].sourceToken);
+console.log("PASS Base to Ethereum and Arc to Base burn, attestation and destination mint matching.");

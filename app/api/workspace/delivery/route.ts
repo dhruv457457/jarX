@@ -1,11 +1,11 @@
 import {NextRequest,NextResponse} from "next/server";
 import {encodeFunctionData,getAddress,isAddress,isAddressEqual,isHash,zeroAddress,type Hex} from "viem";
 import {getDeliveryQuote,refreshDelivery} from "../../../../lib/delivery";
-import {deliveryCall,messageTransmitter,sepoliaId,transmitterAbi} from "../../../../lib/delivery-types";
+import {deliveryCall,deliveryRoutes,messageTransmitter,transmitterAbi} from "../../../../lib/delivery-types";
 import {networkClient} from "../../../../lib/networks";
 import {requestOrigin,sessionOwner} from "../../../../lib/session-request";
 import {SetupNotice} from "../../../../lib/treasury-chain";
-import {baseTestId} from "../../../../lib/treasury-types";
+import {arcWalletRpcUnavailable} from "../../../../lib/arc-relayer";
 import {runTreasuryCheck} from "../../../../lib/treasury-agent";
 import {deliveryHistory,workspaceState} from "../../../../lib/workspace-store";
 
@@ -14,11 +14,17 @@ function ownerFor(request:NextRequest) {
   const owner = sessionOwner(request);
   return owner && owner.toLowerCase() === request.headers.get("x-jarx-account")?.toLowerCase() ? owner : null;
 }
+function routeFor(request:NextRequest) {
+  const route = request.nextUrl.searchParams.get("route") ?? "base-ethereum";
+  return route === "base-ethereum" || route === "arc-base" ? route : null;
+}
 
 export async function GET(request:NextRequest) {
   const owner = ownerFor(request);
   if (!owner) return json({error:"Reconnect to view deliveries."},401);
-  try { return json({deliveries:await deliveryHistory(owner)}); }
+  const route = routeFor(request);
+  if (!route) return json({error:"Choose a supported delivery route."},400);
+  try { return json({deliveries:await deliveryHistory(owner,undefined,route)}); }
   catch { return json({error:"Couldn’t load delivery history."},503); }
 }
 
@@ -26,6 +32,9 @@ export async function POST(request:NextRequest) {
   if (request.headers.get("origin") !== requestOrigin(request)) return json({error:"Open JarX directly."},403);
   const owner = ownerFor(request);
   if (!owner) return json({error:"Reconnect to use cross-chain delivery."},401);
+  const route = routeFor(request);
+  if (!route) return json({error:"Choose a supported delivery route."},400);
+  const config = deliveryRoutes[route];
   const body = await request.json().catch(()=>null);
   try {
     const {job} = await workspaceState(owner);
@@ -34,7 +43,7 @@ export async function POST(request:NextRequest) {
       if (!isHash(body.sourceHash ?? "") || (body.destinationHash != null && !isHash(body.destinationHash))) {
         return json({error:"Enter a valid transaction hash."},400);
       }
-      const {result,delivery} = await refreshDelivery(owner,body.sourceHash,body.destinationHash);
+      const {result,delivery} = await refreshDelivery(owner,body.sourceHash,body.destinationHash,route,route==="arc-base" ? job.proof.vault : undefined);
       if (!result) {
         if (body.action === "mint") return json({error:"This delivery is already confirmed."},409);
         return json({state:delivery.state,delivery});
@@ -47,7 +56,7 @@ export async function POST(request:NextRequest) {
       if (result.state !== "ready_to_mint" || delivery?.state !== "ready_to_mint") {
         return json({error:"Check the delivery status before submitting a destination transaction."},409);
       }
-      const client = networkClient(sepoliaId);
+      const client = networkClient(config.destinationChain);
       const block = await client.getBlockNumber();
       if (result.expiry !== 0n && block >= result.expiry) return json({error:"The attestation expired. Check again for an updated attestation."},409);
       const args = [result.message,result.attestation] as const;
@@ -57,27 +66,44 @@ export async function POST(request:NextRequest) {
     if (!["quote","approve","burn"].includes(body?.action) ||
         typeof body.recipient !== "string" || !isAddress(body.recipient) || body.recipient === zeroAddress ||
         typeof body.amount !== "string" || !/^[1-9]\d{0,17}$/.test(body.amount)) {
-      return json({error:"Enter an Ethereum Sepolia recipient and a positive test USDC amount."},400);
+      return json({error:`Enter a ${config.destinationName} recipient and a positive test USDC amount.`},400);
     }
     const recipient = getAddress(body.recipient);
     const amount = BigInt(body.amount);
+    const arc = route === "arc-base";
+    const feeLimitBps = arc ? body.feeLimitBps : null;
+    if (arc && (!isAddressEqual(recipient,job.proof.vault) || body.revision != null ||
+        !Number.isInteger(feeLimitBps) || feeLimitBps < 1 || feeLimitBps > 10_000)) {
+      return json({error:"Choose your Base vault and a Circle fee limit from 0.01% to 100%."},400);
+    }
     const checked = body.revision == null ? null : (await runTreasuryCheck(job.proof)).decision;
     if (checked && (checked.revision !== body.revision || checked.state !== "review" || !checked.delivery?.quote ||
         !isAddressEqual(checked.delivery.recipient,recipient) || checked.amount !== body.amount || checked.expiresAt*1000 <= Date.now())) {
       return json({error:"The delivery rule or amount changed. Check the agent’s rule again before signing."},409);
     }
-    const quote = checked?.delivery?.quote ?? await getDeliveryQuote(owner,amount);
-    if (BigInt(quote.maxFee) >= amount) return json({error:"Enter an amount above the quoted delivery fee."},409);
-    if (body.action === "quote") return json(quote);
-    if (BigInt(quote.balance) < amount) return json({error:"Your Base Sepolia wallet has insufficient test USDC."},409);
+    const quote = checked?.delivery?.quote ?? await getDeliveryQuote(owner,amount,route);
+    if (BigInt(quote.maxFee) >= amount && (!arc || body.action !== "quote")) {
+      return json({error:"Enter an amount above the quoted delivery fee."},409);
+    }
+    if (body.action === "quote") {
+      if (!arc || BigInt(quote.balance)<amount || BigInt(quote.maxFee)*10_000n>amount*BigInt(feeLimitBps)) return json(quote);
+      const next = BigInt(quote.allowance)<amount ? "approve" : "burn";
+      const walletBlocked = await arcWalletRpcUnavailable(owner,deliveryCall(next,recipient,amount,BigInt(quote.maxFee),route));
+      return json({...quote,walletBlocked});
+    }
+    if (BigInt(quote.balance) < amount) return json({error:`Your ${config.sourceName} wallet has insufficient test USDC.`},409);
     if (typeof body.maxFee !== "string" || !/^\d{1,18}$/.test(body.maxFee) ||
         BigInt(body.maxFee) >= amount || BigInt(body.maxFee) < BigInt(quote.estimatedFee) ||
-        (checked && BigInt(body.maxFee) > BigInt(quote.maxFee))) {
+        (checked && BigInt(body.maxFee) > BigInt(quote.maxFee)) ||
+        (arc && (BigInt(body.maxFee) > BigInt(quote.maxFee) || BigInt(body.maxFee)*10_000n>amount*BigInt(feeLimitBps)))) {
       return json({error:"The forward fee changed. Get a fresh quote before signing."},409);
     }
     if (body.action === "burn" && BigInt(quote.allowance) < amount) return json({error:"Confirm the USDC approval first."},409);
-    const call = deliveryCall(body.action,recipient,amount,BigInt(body.maxFee));
-    await networkClient(baseTestId).call({...call,account:owner});
+    const call = deliveryCall(body.action,recipient,amount,BigInt(body.maxFee),route);
+    await networkClient(config.sourceChain).call({...call,account:owner});
+    if (arc && await arcWalletRpcUnavailable(owner,call)) {
+      return json({error:"1Shot’s Arc gas estimator cannot reach its RPC. Refresh the quote to check again."},409);
+    }
     return json(call);
   } catch (error) {
     return error instanceof SetupNotice ? json({error:error.message},409)

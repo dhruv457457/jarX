@@ -1,5 +1,6 @@
 import { encodeFunctionData, erc20Abi, padHex, parseAbi, zeroHash, type Address, type Hex } from "viem";
-import {testUsdc} from "./treasury-types";
+import {baseTestId,testUsdc} from "./treasury-types";
+import {arcTestId,arcUsdc,arcVenue} from "./arc-swap";
 
 export const sepoliaId = 11155111;
 export const sepoliaUsdc = "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238" as const;
@@ -9,6 +10,19 @@ export const baseDomain = 6;
 export const sepoliaDomain = 0;
 export const standardFinality = 2000;
 export const forwardingHook = "0x636374702d666f72776172640000000000000000000000000000000000000000";
+export const deliveryRoutes = {
+  "base-ethereum": {
+    sourceChain:baseTestId,destinationChain:sepoliaId,sourceDomain:baseDomain,destinationDomain:sepoliaDomain,
+    sourceToken:testUsdc,destinationToken:sepoliaUsdc,sourceName:"Base Sepolia",destinationName:"Ethereum Sepolia",
+    sourceExplorer:"https://sepolia.basescan.org/tx/",destinationExplorer:"https://sepolia.etherscan.io/tx/",
+  },
+  "arc-base": {
+    sourceChain:arcTestId,destinationChain:baseTestId,sourceDomain:26,destinationDomain:baseDomain,
+    sourceToken:arcUsdc,destinationToken:testUsdc,sourceName:"Arc Testnet",destinationName:"Base Sepolia",
+    sourceExplorer:arcVenue.explorer+"/tx/",destinationExplorer:"https://sepolia.basescan.org/tx/",
+  },
+} as const;
+export type DeliveryRoute = keyof typeof deliveryRoutes;
 
 export const messengerAbi = parseAbi([
   "function remoteTokenMessengers(uint32 domain) view returns(bytes32)",
@@ -23,18 +37,19 @@ export const transmitterAbi = parseAbi([
   "event MessageReceived(address indexed caller,uint32 sourceDomain,bytes32 indexed nonce,bytes32 sender,uint32 indexed finalityThresholdExecuted,bytes messageBody)",
 ]);
 
-export function deliveryCall(kind:"approve"|"burn",recipient:Address,amount:bigint,maxFee:bigint) {
-  return kind === "approve" ? {to:testUsdc,data:encodeFunctionData({
+export function deliveryCall(kind:"approve"|"burn",recipient:Address,amount:bigint,maxFee:bigint,route:DeliveryRoute="base-ethereum") {
+  const {sourceToken,destinationDomain} = deliveryRoutes[route];
+  return kind === "approve" ? {to:sourceToken,data:encodeFunctionData({
     abi:erc20Abi,functionName:"approve",args:[tokenMessenger,amount],
   })} : {to:tokenMessenger,data:encodeFunctionData({
     abi:messengerAbi,functionName:"depositForBurnWithHook",
-    args:[amount,sepoliaDomain,padHex(recipient,{size:32}),testUsdc,zeroHash,maxFee,standardFinality,forwardingHook],
+    args:[amount,destinationDomain,padHex(recipient,{size:32}),sourceToken,zeroHash,maxFee,standardFinality,forwardingHook],
   })};
 }
 
 export type DeliveryState = "source_pending"|"source_failed"|"waiting_attestation"|"ready_to_mint"|"destination_pending"|"delivered";
 export type DeliveryRecord = {
   sourceHash:Hex; destinationHash:Hex|null; recipient:Address; amount:string;
-  maxFee:string; received:string|null; state:DeliveryState; updatedAt:string;
+  maxFee:string; received:string|null; state:DeliveryState; updatedAt:string; route?:DeliveryRoute;
 };
-export type DeliveryQuote = {balance:string; allowance:string; estimatedFee:string; maxFee:string; expiresAt:number};
+export type DeliveryQuote = {balance:string; allowance:string; estimatedFee:string; maxFee:string; expiresAt:number; walletBlocked?:boolean};

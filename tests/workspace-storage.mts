@@ -98,6 +98,9 @@ try {
   await recordDelivery(a,{...delivery,destinationHash:mintHash,received:"950000",state:"delivered"},saved);
   await recordDelivery(a,{...delivery,state:"ready_to_mint"},saved);
   assert.equal((await deliveryHistory(a,hash))[0].state,"delivered");
+  await recordDelivery(a,{...delivery,route:"arc-base"});
+  assert.equal((await deliveryHistory(a,hash,"arc-base"))[0].state,delivery.state);
+  assert.equal((await deliveryHistory(a,hash,"base-ethereum"))[0].state,"delivered");
   assert.equal(await saveTreasuryRule(a,{...rule,revision:2,deliveryRecipient:b}),true);
   const deliveryRule = (await treasuryAgent(a)).rule;
   assert.ok(deliveryRule?.deliveryRecipient === b);

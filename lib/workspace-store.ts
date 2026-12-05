@@ -6,7 +6,7 @@ import { baseTestId } from "./treasury-types";
 import type { SwapReceipt } from "./swap-types";
 import type { BuyerReview } from "./buyer";
 import type { TreasuryDecision, TreasuryRule } from "./treasury-policy";
-import type { DeliveryRecord } from "./delivery-types";
+import type { DeliveryRecord, DeliveryRoute } from "./delivery-types";
 
 const poolSlot = globalThis as typeof globalThis & { jarxPool?: Pool };
 function database() {
@@ -23,13 +23,13 @@ async function workspaceId(owner: Address) {
 const scope = "(SELECT id FROM jarx.workspaces WHERE owner=$1)";
 const scopedJob = `workspace_id=${scope} AND chain_id=84532 AND config_version=1`;
 const deliveryColumns = `source_hash AS "sourceHash",destination_hash AS "destinationHash",recipient,amount::text,
-  max_fee::text AS "maxFee",received::text,state,updated_at AS "updatedAt",xmin::text AS "rowVersion"`;
+  max_fee::text AS "maxFee",received::text,state,route,updated_at AS "updatedAt",xmin::text AS "rowVersion"`;
 type StoredDelivery = DeliveryRecord & {rowVersion:string};
 
-export async function deliveryHistory(owner:Address, hash?:Hex):Promise<StoredDelivery[]> {
+export async function deliveryHistory(owner:Address, hash?:Hex,route?:DeliveryRoute):Promise<StoredDelivery[]> {
   const {rows} = await database().query(`SELECT ${deliveryColumns} FROM jarx.deliveries WHERE workspace_id=${scope}
-    ${hash ? "AND source_hash=$2" : ""} ORDER BY updated_at DESC LIMIT 15`,
-    hash ? [owner.toLowerCase(),hash.toLowerCase()] : [owner.toLowerCase()]);
+    AND ($2::text IS NULL OR source_hash=$2) AND ($3::text IS NULL OR route=$3) ORDER BY updated_at DESC LIMIT 15`,
+    [owner.toLowerCase(),hash?.toLowerCase()??null,route??null]);
   return rows;
 }
 
@@ -38,19 +38,20 @@ export async function recordDelivery(owner:Address,record:Omit<DeliveryRecord,"u
       previous.destinationHash?.toLowerCase() === record.destinationHash?.toLowerCase() &&
       previous.recipient.toLowerCase() === record.recipient.toLowerCase() &&
       previous.amount === record.amount && previous.maxFee === record.maxFee) return previous;
+  const route = record.route ?? "base-ethereum";
   const inputs=[owner.toLowerCase(),record.sourceHash.toLowerCase(),record.destinationHash?.toLowerCase()??null,
-    record.recipient.toLowerCase(),record.amount,record.maxFee,record.received,record.state];
+    record.recipient.toLowerCase(),record.amount,record.maxFee,record.received,record.state,route];
   if (!previous) {
     await database().query(`INSERT INTO jarx.deliveries
-      (workspace_id,source_hash,destination_hash,recipient,amount,max_fee,received,state)
-      VALUES (${scope},$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,inputs);
+      (workspace_id,source_hash,destination_hash,recipient,amount,max_fee,received,state,route)
+      VALUES (${scope},$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING`,inputs);
   } else {
     await database().query(`UPDATE jarx.deliveries SET destination_hash=$3,recipient=$4,amount=$5,max_fee=$6,
       received=$7,state=$8,updated_at=clock_timestamp()
-      WHERE workspace_id=${scope} AND source_hash=$2 AND xmin::text=$9`,
+      WHERE workspace_id=${scope} AND source_hash=$2 AND route=$9 AND xmin::text=$10`,
       [...inputs,previous.rowVersion]);
   }
-  return (await deliveryHistory(owner,record.sourceHash))[0];
+  return (await deliveryHistory(owner,record.sourceHash,route))[0];
 }
 
 export async function treasuryAgent(owner:Address): Promise<{rule:TreasuryRule|null;decision:TreasuryDecision|null}> {
@@ -73,7 +74,7 @@ export async function saveTreasuryRule(owner:Address,rule:TreasuryRule) {
 
 export async function deliveryInTransit(owner:Address) {
   return (await database().query(`SELECT 1 FROM jarx.deliveries WHERE workspace_id=${scope}
-    AND state IN ('source_pending','waiting_attestation','ready_to_mint','destination_pending')
+    AND route='base-ethereum' AND state IN ('source_pending','waiting_attestation','ready_to_mint','destination_pending')
     UNION ALL SELECT 1 FROM jarx.delivery_submissions WHERE owner=$1 LIMIT 1`,[owner.toLowerCase()])).rowCount === 1;
 }
 
@@ -87,10 +88,10 @@ export async function enabledDeliveryRules() {
 }
 
 export async function deliveryPendingRows() {
-  const {rows} = await database().query(`SELECT w.owner, d.source_hash AS "sourceHash"
+  const {rows} = await database().query(`SELECT w.owner, d.source_hash AS "sourceHash",d.route
     FROM jarx.deliveries d JOIN jarx.workspaces w ON w.id=d.workspace_id
     WHERE d.state IN ('waiting_attestation','ready_to_mint','destination_pending') ORDER BY d.updated_at LIMIT 25`);
-  return rows as {owner:Address;sourceHash:Hex}[];
+  return rows as {owner:Address;sourceHash:Hex;route:DeliveryRoute}[];
 }
 
 type DeliverySubmission = {owner:Address;hash:Hex;raw:Hex;deadline:number;ruleRevision:number|null};

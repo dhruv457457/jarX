@@ -224,6 +224,34 @@ try {
   await deliveryForm.getByLabel("Amount in test USDC").fill("0");
   await deliveryForm.getByRole("button",{name:"Get delivery quote"}).click();
   await expect(deliveryForm.getByRole("alert")).toHaveText("Enter a positive test USDC amount.");
+  const arcDelivery = page.getByRole("region",{name:"Deliver Arc USDC to your Base vault"});
+  await page.getByText("Arc to Base vault",{exact:true}).click();
+  const lockedVault = await arcDelivery.getByLabel("Base Sepolia payout vault").inputValue();
+  assert.match(lockedVault,/^0x[0-9a-f]{40}$/i);
+  await expect(arcDelivery.getByLabel("Base Sepolia payout vault")).toHaveAttribute("readonly","");
+  const arcQuotePattern = "**/api/workspace/delivery?route=arc-base";
+  const quoteMismatch = await page.evaluate(async ({owner})=>(await fetch("/api/workspace/delivery?route=arc-base",{
+    method:"POST",headers:{"X-JarX-Account":owner,"Content-Type":"application/json"},
+    body:JSON.stringify({action:"quote",recipient:owner,amount:"10000000",feeLimitBps:200}),
+  })).status,{owner:account.address});
+  assert.equal(quoteMismatch,400,"An Arc delivery can only quote the current Base vault");
+  await page.route(arcQuotePattern,async route=>{
+    if (route.request().method()!=="POST") return route.continue();
+    const body=route.request().postDataJSON();
+    assert.equal(body.action,"quote");
+    assert.equal(body.recipient.toLowerCase(),lockedVault.toLowerCase());
+    await route.fulfill({json:{balance:"40000000",allowance:"0",estimatedFee:"52309",maxFee:"62771",
+      expiresAt:Date.now()+60_000,walletBlocked:body.amount==="10000000"}});
+  });
+  await arcDelivery.getByLabel("Amount in test USDC").fill("0.01");
+  await arcDelivery.getByRole("button",{name:"Get delivery quote"}).click();
+  await expect(arcDelivery.getByText("Wait. The maximum Circle fee would use the entire transfer.")).toBeVisible();
+  await arcDelivery.getByLabel("Amount in test USDC").fill("10");
+  await arcDelivery.getByRole("button",{name:"Get delivery quote"}).click();
+  await expect(arcDelivery.getByText(/1Shot’s Arc gas estimator cannot reach/)).toBeVisible();
+  await expect(arcDelivery.getByRole("button",{name:"Approve USDC in 1Shot"})).toHaveCount(0);
+  await page.unroute(arcQuotePattern);
+  await page.getByText("Arc to Base vault",{exact:true}).click();
   await expect(page.getByRole("heading",{name:"Swap and collect a fee"})).toBeVisible();
   const cards = page.locator(".source-card");
   await expect(cards).toHaveCount(3);
