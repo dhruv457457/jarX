@@ -11,6 +11,7 @@ import type { SwapRun } from "./swap-run-types";
 import type { ConversionReceipt } from "./conversion-types";
 import type { IncomingDecision } from "./delivery-permission-types";
 import type { SettlementDecision } from "./settlement-decision";
+import type { BuyerResaleActivity, BuyerResaleLot } from "./buyer-resale";
 
 const poolSlot = globalThis as typeof globalThis & { jarxPool?: Pool };
 function database() {
@@ -430,12 +431,21 @@ export async function payoutActivity(owner: Address) {
 
 export type BuyerIntent = {
   kind:"approve" | "release"; hash: Hex; nonce: number;
-  release?: {nonce:string; amount:string; assets:{address:Address;amount:string}[]};
+  release?: {nonce:string; amount:string; assets:{address:Address;amount:string}[];
+    resale?:{price:string;purchaseGas:string;gasCap:string}};
 };
 
 export async function latestBuyerReview(owner: Address): Promise<BuyerReview | null> {
   const {rows:[row]} = await database().query(`SELECT review FROM jarx.buyer_reviews WHERE workspace_id=${scope}`,[owner.toLowerCase()]);
   return row?.review ?? null;
+}
+
+export async function latestBuyerResale(owner:Address):Promise<BuyerResaleActivity|null> {
+  const {rows:[row]} = await database().query<BuyerResaleActivity>(`SELECT state, release_hash AS "releaseHash",
+    lot->>'saleHash' AS "saleHash", lot->>'weth' AS weth, lot->>'received' AS received,
+    lot->>'holdReason' AS "holdReason", lot ? 'pending' AS pending
+    FROM jarx.buyer_resales WHERE owner=$1 ORDER BY acquired_at DESC,release_hash LIMIT 1`,[owner.toLowerCase()]);
+  return row ?? null;
 }
 
 export async function saveBuyerReview(owner: Address, review: BuyerReview) {
@@ -446,24 +456,41 @@ export async function saveBuyerReview(owner: Address, review: BuyerReview) {
 
 export async function withBuyerLock<T>(buyer: Address, owner: Address, work: (store: {
   pending: BuyerIntent | null; save: (intent:BuyerIntent)=>Promise<void>; clear: ()=>Promise<void>;
+  resale: () => Promise<BuyerResaleLot|null>;
+  addResale: (lot:BuyerResaleLot)=>Promise<void>;
+  updateResale: (lot:BuyerResaleLot,state:"open"|"sold"|"retained_usdc")=>Promise<void>;
 })=>Promise<T>) {
   const connection = await database().connect();
   const key = buyer.toLowerCase();
+  const ownerKey = owner.toLowerCase();
   let discard = false;
   try {
     await connection.query("BEGIN");
     const {rows:[lock]} = await connection.query("SELECT pg_try_advisory_xact_lock(hashtextextended($1,9074)) AS locked",[key]);
     if (!lock.locked) throw new Error("This buyer is already working.");
     const {rows:[row]} = await connection.query("SELECT owner,intent FROM jarx.buyer_intents WHERE buyer=$1",[key]);
-    if (row && row.owner !== owner.toLowerCase()) {
+    if (row && row.owner !== ownerKey) {
       throw new Error("Resume this buyer against its previous collector before starting another basket.");
     }
     return await work({
       pending:row?.intent ?? null,
       async save(intent) {
-        await database().query("INSERT INTO jarx.buyer_intents (buyer,owner,intent) VALUES ($1,$2,$3)",[key,owner.toLowerCase(),intent]);
+        await database().query("INSERT INTO jarx.buyer_intents (buyer,owner,intent) VALUES ($1,$2,$3)",[key,ownerKey,intent]);
       },
       async clear() { await database().query("DELETE FROM jarx.buyer_intents WHERE buyer=$1",[key]); },
+      async resale() {
+        const {rows:[row]} = await database().query<{lot:BuyerResaleLot}>(`SELECT lot FROM jarx.buyer_resales
+          WHERE buyer=$1 AND owner=$2 AND state='open' ORDER BY acquired_at,release_hash LIMIT 1`,[key,ownerKey]);
+        return row?.lot ?? null;
+      },
+      async addResale(lot) {
+        await database().query(`INSERT INTO jarx.buyer_resales(buyer,owner,release_hash,lot,state)
+          VALUES ($1,$2,$3,$4,'open') ON CONFLICT (buyer,release_hash) DO NOTHING`,[key,ownerKey,lot.releaseHash,lot]);
+      },
+      async updateResale(lot,state) {
+        await database().query(`UPDATE jarx.buyer_resales SET lot=$4,state=$5
+          WHERE buyer=$1 AND owner=$2 AND release_hash=$3 AND state='open'`,[key,ownerKey,lot.releaseHash,lot,state]);
+      },
     });
   } finally {
     try {

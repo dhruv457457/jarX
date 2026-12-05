@@ -1,5 +1,6 @@
 import { isAddressEqual, keccak256, TransactionReceiptNotFoundError, type Address, type Hex, type PrivateKeyAccount } from "viem";
 import { buyerGas, buyerReview, checkBuyer, type BuyerDecision } from "./buyer";
+import { acquiredBasket, resellBasket } from "./buyer-resale";
 import { basketCall } from "./release-types";
 import { verifyRelease } from "./settlement";
 import { weth } from "./swap-types";
@@ -19,6 +20,7 @@ function requireBudget(decision: BuyerDecision, maxUsdc: bigint, gasCap: bigint,
 export async function buyBasket(proof: TreasuryProof, account: PrivateKeyAccount, limits: {
   maxUsdc:bigint; maxGas:bigint;
   onlyUsdc?: boolean;
+  autoResell?: boolean;
   expectedNonce?: string;
   onCredit?: (hash:Hex, amount:string) => Promise<void>;
 }) {
@@ -51,6 +53,7 @@ export async function buyBasket(proof: TreasuryProof, account: PrivateKeyAccount
         });
         if (verified.status !== "confirmed") throw new Error("Review the buyer receipt before retrying "+intent.hash+".");
         await recordPayout(proof.collector,"release",intent.hash,verified);
+        if (release.resale) await store.addResale(await acquiredBasket(proof,account,receipt,release.resale));
         if (release.nonce === limits.expectedNonce) await limits.onCredit?.(intent.hash,verified.amount);
       }
       await store.clear();
@@ -72,6 +75,9 @@ export async function buyBasket(proof: TreasuryProof, account: PrivateKeyAccount
         throw new Error("Another transaction used the reserved buyer nonce. Recheck the wallet before retrying.");
       }
       return settleIntent(pending);
+    }
+    if (limits.autoResell && await store.resale()) {
+      throw new Error("Resume the buyer’s acquired lot before purchasing another basket.");
     }
 
     async function submit(kind: BuyerIntent["kind"], decision: BuyerDecision) {
@@ -98,6 +104,7 @@ export async function buyBasket(proof: TreasuryProof, account: PrivateKeyAccount
           nonce:snapshot.nonce!,amount:snapshot.payout!,
           assets:([{address:weth,amount:snapshot.weth},{address:testUsdc,amount:snapshot.usdc} satisfies {address:Address;amount:string}])
             .filter(asset=>asset.amount!=="0"),
+          ...(limits.autoResell ? {resale:{price:snapshot.total!,purchaseGas:decision.settlementGasWei!,gasCap:String(limits.maxGas)}} : {}),
         };
       }
       await store.save(intent);
@@ -115,8 +122,12 @@ export async function buyBasket(proof: TreasuryProof, account: PrivateKeyAccount
     reviewTerms();
     await saveBuyerReview(proof.collector,buyerReview(decision));
     requireBudget(decision,limits.maxUsdc,limits.maxGas,decision.settlementGasWei);
-    if (await client.getBalance({address:account.address}) < BigInt(decision.settlementGasWei!)) {
-      throw new Error("The buyer wallet needs Base Sepolia test ETH for gas.");
+    const reserved = limits.autoResell ? decision.fullGasWei : decision.settlementGasWei;
+    if (reserved===null || BigInt(reserved)>limits.maxGas) {
+      throw new Error("Estimated purchase and resale gas exceeds the buyer’s budget.");
+    }
+    if (await client.getBalance({address:account.address}) < BigInt(reserved)) {
+      throw new Error("The buyer wallet needs Base Sepolia test ETH for the enabled steps.");
     }
     let gasRemaining = limits.maxGas;
     if (decision.snapshot.allowance !== decision.snapshot.total) {
@@ -131,5 +142,17 @@ export async function buyBasket(proof: TreasuryProof, account: PrivateKeyAccount
       throw new Error("The basket price changed after approval. Review it before retrying.");
     }
     return submit("release",decision);
+  });
+}
+
+export async function resumeBuyerResale(proof:TreasuryProof,account:PrivateKeyAccount,gasCap:bigint) {
+  if (proof.chainId!==baseTestId || isAddressEqual(proof.collector,account.address)) {
+    throw new Error("Use a separate buyer wallet on Base Sepolia.");
+  }
+  if (await baseClient().getChainId()!==baseTestId) throw new Error("The buyer RPC must be Base Sepolia.");
+  return withBuyerLock(account.address,proof.collector,async store=>{
+    if (store.pending) return null;
+    const lot = await store.resale();
+    return lot ? resellBasket(lot,account,store,gasCap) : null;
   });
 }

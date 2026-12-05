@@ -4,6 +4,7 @@ import { LoadingGlass } from "./loading-glass";
 import { useEffect, useRef, useState } from "react";
 import { formatUnits, type Address } from "viem";
 import type { BuyerReview as Review } from "../../lib/buyer";
+import type { BuyerResaleActivity } from "../../lib/buyer-resale";
 
 const reasons: Record<Review["state"],string> = {
   empty:"Waiting for the first fee.",
@@ -16,9 +17,11 @@ const reasons: Record<Review["state"],string> = {
   unfunded:"The buyer wallet needs more Base Sepolia test USDC.",
 };
 const usdc = (value:string|null) => value === null ? "Unavailable" : formatUnits(BigInt(value),6)+" test USDC";
+const transaction = "https://sepolia.basescan.org/tx/";
 
 export function BuyerReview({owner,currentPrice,refresh}: {owner:Address;currentPrice:string|null;refresh:number}) {
   const [review,setReview] = useState<Review|null>(null);
+  const [resale,setResale] = useState<BuyerResaleActivity|null>(null);
   const [loaded,setLoaded] = useState(false);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
@@ -29,8 +32,10 @@ export function BuyerReview({owner,currentPrice,refresh}: {owner:Address;current
       .then(async response=>{
         if (!response.ok) throw new Error();
         const result = await response.json();
-        if (!controller.signal.aborted && !submitting.current) setReview(previous=>
-          previous && (!result.review || result.review.checkedAt < previous.checkedAt) ? previous : result.review);
+        if (!controller.signal.aborted && !submitting.current) {
+          setReview(previous=>previous && (!result.review || result.review.checkedAt < previous.checkedAt) ? previous : result.review);
+          setResale(result.resale);
+        }
       })
       .catch(()=>{ if (!controller.signal.aborted) setError("Couldn’t load the buyer decision. Run a check to retry."); })
       .finally(()=>{ if (!controller.signal.aborted) setLoaded(true); });
@@ -47,6 +52,7 @@ export function BuyerReview({owner,currentPrice,refresh}: {owner:Address;current
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
       setReview(result.review);
+      setResale(result.resale);
     } catch (error) {
       setError(error instanceof Error ? error.message : "Couldn’t check the basket.");
     } finally { submitting.current = false; setBusy(false); }
@@ -73,5 +79,14 @@ export function BuyerReview({owner,currentPrice,refresh}: {owner:Address;current
       </dl>
       <p className="vault-block">Last checked {new Date(review.checkedAt*1000).toLocaleString()} · Base Sepolia block {review.block}</p>
     </div>}
+    {resale && <details className="contract-details">
+      <summary>Latest buyer resale</summary>
+      <p>{resale.state==="sold" ? `The buyer recovered ${usdc(resale.received)} from this lot.`
+        : resale.state==="retained_usdc" ? `The lot already held ${usdc(resale.received)}.`
+        : resale.holdReason ?? (resale.pending ? "A resale step is awaiting confirmation."
+          : `The buyer holds ${formatUnits(BigInt(resale.weth),18)} test WETH for resale.`)}</p>
+      <a className="treasury-link" href={transaction+resale.releaseHash} target="_blank" rel="noreferrer">Basket release receipt ↗</a>
+      {resale.saleHash && <a className="treasury-link" href={transaction+resale.saleHash} target="_blank" rel="noreferrer">Uniswap resale receipt ↗</a>}
+    </details>}
   </section>;
 }

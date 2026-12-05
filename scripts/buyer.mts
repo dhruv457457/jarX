@@ -3,16 +3,19 @@ import { setTimeout as delay } from "node:timers/promises";
 import { formatUnits, getAddress, isAddress, isHex, parseEther, parseUnits } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { buyerReview, checkBuyer, verifiedBuyerProof } from "../lib/buyer";
-import { buyBasket } from "../lib/buyer-execution";
+import { buyBasket, resumeBuyerResale } from "../lib/buyer-execution";
 import { baseClient, recoverProof, registry, validateRegistry } from "../lib/treasury-chain";
 import { saveBuyerReview, workspaceState } from "../lib/workspace-store";
 
 async function main() {
   const {values} = parseArgs({options:{
     owner:{type:"string"},execute:{type:"boolean"}, watch:{type:"boolean"},
+    "auto-resell":{type:"boolean"}, "resume-resale":{type:"boolean"},
     "max-usdc":{type:"string"}, "max-gas-eth":{type:"string"},
   }});
-  if (values.watch && values.execute) throw new Error("Use --watch for repeated checks or --execute for one purchase.");
+  if (values.watch && (values.execute || values["resume-resale"])) throw new Error("Use --watch for read-only repeated checks.");
+  if (values["auto-resell"] && !values.execute) throw new Error("Use --execute --auto-resell to purchase and then manage the acquired lot.");
+  if (values["resume-resale"] && values.execute) throw new Error("Choose either a new purchase or resuming an acquired lot.");
   if (!values.owner || !isAddress(values.owner)) throw new Error("Pass --owner with the collector’s Base Sepolia wallet address.");
   const owner = getAddress(values.owner);
   const [{job},config] = await Promise.all([workspaceState(owner),registry()]);
@@ -22,7 +25,7 @@ async function main() {
   const proof = await recoverProof(client,config,owner);
   if (!proof || !verifiedBuyerProof(job.proof,proof)) throw new Error("The on-chain treasury does not match the saved workspace.");
 
-  if (!values.execute) {
+  if (!values.execute && !values["resume-resale"]) {
     const display = (units:string|null)=>units === null ? null : formatUnits(BigInt(units),6);
     do {
       try {
@@ -43,14 +46,36 @@ async function main() {
   }
   const key = process.env.JARX_BUYER_PRIVATE_KEY;
   if (!key || !isHex(key) || key.length !== 66) throw new Error("Configure a separate JARX_BUYER_PRIVATE_KEY for testnet execution.");
+  const buyer = privateKeyToAccount(key);
   const maxUsdc = values["max-usdc"], maxGas = values["max-gas-eth"];
-  if (!maxUsdc || !/^\d+(?:\.\d{1,6})?$/.test(maxUsdc) || !maxGas || !/^\d+(?:\.\d{1,18})?$/.test(maxGas)) {
-    throw new Error("Execution requires --max-usdc and --max-gas-eth with positive budgets.");
+  if (!maxGas || !/^\d+(?:\.\d{1,18})?$/.test(maxGas) || !parseEther(maxGas)) {
+    throw new Error("Set --max-gas-eth above zero.");
   }
-  const limits = {maxUsdc:parseUnits(maxUsdc,6),maxGas:parseEther(maxGas)};
-  if (!limits.maxUsdc || !limits.maxGas) throw new Error("Set both buyer budgets above zero.");
-  const transaction = await buyBasket(proof,privateKeyToAccount(key),limits);
+  const gasCap = parseEther(maxGas);
+  async function resume() {
+    for (let attempt=0;attempt<12;attempt++) {
+      const result = await resumeBuyerResale(proof!,buyer,gasCap);
+      if (!result) {
+        console.log("No acquired lot is ready. A pending purchase must confirm first.");
+        return;
+      }
+      if (result.kind!=="resale_pending" && result.kind!=="resale_approval") {
+        console.log(JSON.stringify(result));
+        return;
+      }
+      console.log(result.kind,result.hash);
+      await delay(4_000);
+    }
+    console.log("The resale is still pending. Use --resume-resale to continue checking it.");
+  }
+  if (values["resume-resale"]) return resume();
+  if (!maxUsdc || !/^\d+(?:\.\d{1,6})?$/.test(maxUsdc) || !parseUnits(maxUsdc,6)) {
+    throw new Error("Set --max-usdc above zero for a basket purchase.");
+  }
+  const limits = {maxUsdc:parseUnits(maxUsdc,6),maxGas:gasCap,autoResell:values["auto-resell"]};
+  const transaction = await buyBasket(proof,buyer,limits);
   console.log(transaction.kind === "release" ? "Payout verified:" : "Previous approval confirmed:",transaction.hash);
+  if (transaction.kind==="release" && limits.autoResell) await resume();
 }
 
 try { await main(); }

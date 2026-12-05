@@ -92,7 +92,7 @@ Open **In your fee jar** and select **Check buyer decision**. The buyer values W
 
 - Run one read-only check with `node --env-file=.env.local --import tsx scripts/buyer.mts --owner YOUR_WALLET`. Add `--watch` to repeat the check every five minutes and save its result in the workspace.
 - To buy one qualifying basket, set a separate funded `JARX_BUYER_PRIVATE_KEY` in the ignored environment and add `--execute --max-usdc 25 --max-gas-eth 0.001` to the same command. The buyer uses Base Sepolia, approves the exact amount, rechecks the basket before bidding, and verifies the vault credit and received tokens. Actual L1 fees can change while a transaction is pending.
-- If submission is uncertain, rerun against the same wallet and collector to reconcile the saved hash. A pending or unverified transaction blocks another send. The buyer receives the released assets. Buyer resale execution is future work.
+- Add `--auto-resell` to buy and then quote the receipt-verified WETH lot for resale through the Base Sepolia Uniswap pool. The sale uses the buyer’s wallet, budget and minimum margin. The collector’s vault credit is recorded at release. If the quote or budget calls for waiting, use `--resume-resale --max-gas-eth 0.001` with the same owner and buyer to check the saved lot again. The Basket buyer view displays the latest recorded resale and its receipts. [Uniswap Base Sepolia deployments](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-base-deployments)
 
 ### Deliver testnet fees to the Base vault
 

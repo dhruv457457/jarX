@@ -6,7 +6,7 @@ import type { TreasuryProof } from "./treasury-types";
 import { estimateBaseFees } from "./base-cost";
 
 export const buyerGas = {approve:90_000n,release:350_000n,resale:350_000n};
-const minimumMargin = 50_000n;
+export const buyerMinimumMargin = 50_000n;
 const quoteLifetime = 90;
 
 export function assessBasket(input: {
@@ -18,9 +18,9 @@ export function assessBasket(input: {
   if (price === null || price <= 0n) return {state:"terms_changed",conservativeValue} as const;
   if (weth === 0n && usdc === 0n) return {state:"empty",conservativeValue} as const;
   if (conservativeValue === null) return {state:"quote_unavailable",conservativeValue} as const;
-  if (conservativeValue < price + minimumMargin) return {state:"wait",conservativeValue} as const;
+  if (conservativeValue < price + buyerMinimumMargin) return {state:"wait",conservativeValue} as const;
   if (gasCost === null) return {state:"cost_unavailable",conservativeValue} as const;
-  return {state:conservativeValue >= price + gasCost + minimumMargin ? "eligible" : "wait",conservativeValue} as const;
+  return {state:conservativeValue >= price + gasCost + buyerMinimumMargin ? "eligible" : "wait",conservativeValue} as const;
 }
 
 export async function checkBuyer(proof: TreasuryProof, payer?: Address, onlyUsdc = false) {
@@ -50,6 +50,7 @@ export async function checkBuyer(proof: TreasuryProof, payer?: Address, onlyUsdc
     state,snapshot,checkedAt,expiresAt,
     conservativeValue:result.conservativeValue?.toString() ?? null,
     gasCost:gasCost?.toString() ?? null,
+    fullGasWei:gasEstimateWei?.toString() ?? null,
     maxFeePerGas:fees?.maxFeePerGas.toString() ?? null,
     maxPriorityFeePerGas:fees?.maxPriorityFeePerGas.toString() ?? null,
     approvalGasWei:fees && l1PerTx !== null ? (buyerGas.approve*fees.maxFeePerGas+l1PerTx).toString() : null,

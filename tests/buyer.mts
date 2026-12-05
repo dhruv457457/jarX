@@ -12,13 +12,13 @@ import { createPublicClient, createTestClient, createWalletClient, erc20Abi, htt
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
 import { assessBasket, checkBuyer } from "../lib/buyer";
-import { buyBasket } from "../lib/buyer-execution";
+import { buyBasket, resumeBuyerResale } from "../lib/buyer-execution";
 import { basketCall } from "../lib/release-types";
 import { buildSwap, swapVenues, weth } from "../lib/swap-types";
 import { quoteTreasurySwap } from "../lib/swap-chain";
 import { recoverProof, registry, setupData } from "../lib/treasury-chain";
 import { testUsdc } from "../lib/treasury-types";
-import { payoutActivity, startJob } from "../lib/workspace-store";
+import { latestBuyerResale, payoutActivity, startJob } from "../lib/workspace-store";
 import { artifact } from "../scripts/deploy-base.mjs";
 import { migrate } from "../scripts/migrate.mjs";
 
@@ -123,7 +123,45 @@ try {
   assert.equal(await hold(unknown,proof.jar),1n);
   assert.deepEqual((await payoutActivity(collector.address)).receipts,[{kind:"release",hash:purchase.hash,amount:String(threshold)}]);
   assert.equal((await checkBuyer(proof,buyer.address)).state,"empty");
-  console.log("PASS buyer policy, separate funded buyer, capped approval and release, vault credit, and untouched unknown token.");
+
+  const smallerThreshold = 5_000_000n;
+  await wait(await collectorWallet.writeContract({address:proof.releaser,
+    abi:parseAbi(["function setConfig(address,address,uint256,uint256)"]),functionName:"setConfig",
+    args:[testUsdc,proof.vault,smallerThreshold,20n],
+  }));
+  await wait(await collectorWallet.writeContract({address:weth,abi:parseAbi(["function deposit() payable"]),functionName:"deposit",value:fee}));
+  await wait(await collectorWallet.writeContract({address:weth,abi:erc20Abi,functionName:"transfer",args:[proof.jar,fee]}));
+  const originalWeth = await hold(weth,buyer.address);
+  const startingUsdc = await hold(testUsdc,buyer.address);
+  const gasCap = parseEther("0.005");
+  const sale = await buyBasket(proof,buyer,{maxUsdc:smallerThreshold,maxGas:gasCap,autoResell:true});
+  assert.equal(sale.kind,"release");
+  assert.equal(await hold(weth,buyer.address),originalWeth+fee);
+  const overBudget = await resumeBuyerResale(proof,buyer,1n);
+  assert.equal(overBudget?.kind,"held");
+  assert.match((await latestBuyerResale(collector.address))?.holdReason ?? "",/fee budget/);
+  assert.equal(await hold(weth,buyer.address),originalWeth+fee);
+  let resold = false;
+  for (let attempt=0;attempt<16 && !resold;attempt++) {
+    const result = await resumeBuyerResale(proof,buyer,gasCap);
+    assert.ok(result);
+    assert.notEqual(result.kind,"held",JSON.stringify(result));
+    resold = result.kind==="resold";
+    if (!resold) await delay(1200);
+  }
+  assert.ok(resold,"The opted-in resale should confirm.");
+  assert.equal(await hold(weth,buyer.address),originalWeth);
+  assert.ok(await hold(testUsdc,buyer.address)>startingUsdc);
+  assert.equal(await hold(testUsdc,proof.vault),threshold+smallerThreshold);
+  assert.equal(await resumeBuyerResale(proof,buyer,gasCap),null);
+  const resale = await latestBuyerResale(collector.address);
+  assert.ok(resale);
+  assert.equal(resale.state,"sold");
+  assert.equal(resale.releaseHash,sale.hash);
+  assert.ok(resale.saleHash);
+  assert.equal("raw" in resale,false);
+  assert.equal(await latestBuyerResale(buyer.address),null);
+  console.log("PASS buyer budget, vault credit, separate acquired lot, hold below budget and resumable Uniswap resale.");
 } finally {
   fork.kill();
   await pgClient.end();
