@@ -12,6 +12,7 @@ export function useSwapRun(owner:Address,onTreasuryChanged:()=>void) {
   const [enabled,setEnabled] = useState(false);
   const [inputAsset,setInputAsset] = useState("");
   const [run,setRun] = useState<SwapRunView | null>(null);
+  const [history,setHistory] = useState<SwapRunView[]>([]);
   const [review,setReview] = useState<{plan:RunPlan;reviewed:string}>();
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
@@ -35,6 +36,7 @@ export function useSwapRun(owner:Address,onTreasuryChanged:()=>void) {
       setEnabled(result.enabled);
       setInputAsset(result.inputAsset);
       setRun(result.run);
+      setHistory(result.history ?? []);
       setPaused(false);
       setError("");
     }).catch(cause=>{
@@ -69,6 +71,7 @@ export function useSwapRun(owner:Address,onTreasuryChanged:()=>void) {
       if (result.busy) setError("A transaction check is running. Try again in a moment.");
       if (action === "preview") setReview(result);
       if (result.run) setRun(result.run);
+      if (result.history) setHistory(result.history);
       if (action === "start") setReview(undefined);
       setPaused(false);
       if (result.run?.credit && !run?.credit) onTreasuryChanged();
@@ -78,19 +81,20 @@ export function useSwapRun(owner:Address,onTreasuryChanged:()=>void) {
   }
 
   function resume() { setError(""); setPaused(false); }
-  return {active,busy,enabled,error,inputAsset,paused,review,run,submit,resume};
+  return {active,busy,enabled,error,history,inputAsset,paused,review,run,submit,resume};
 }
 
 export function SwapRunPanel({controller}: {controller:ReturnType<typeof useSwapRun>}) {
-  const {active,busy,enabled,error,inputAsset,paused,review,run,submit,resume} = controller;
+  const {active,busy,enabled,error,history,inputAsset,paused,review,run,submit,resume} = controller;
   const id = useId();
-  const confirmedFees = run?.trades.reduce((sum,trade)=>sum+BigInt(trade.fee),0n) ?? 0n;
   return <aside className="desk-swap-run" aria-labelledby={id}>
     <h2 id={id}>Project swap run</h2>
     <p>Base Sepolia · Project-funded {enabled ? inputAsset+" trades" : "testnet swaps"}</p>
     {enabled && <p>Each trade pays Circle test USDC into your Base fee jar.</p>}
     {!enabled && <p>The recording trader, basket buyer, and pools need to be configured for this treasury.</p>}
-    {enabled && !active && <button disabled={busy} onClick={()=>void submit("preview")}>{busy ? "Checking…" : "Review 10 swaps"}</button>}
+    {enabled && !active && <button disabled={busy} onClick={()=>void submit("preview")}>
+      {busy ? "Checking…" : run ? "Review next 10 swaps" : "Review 10 swaps"}
+    </button>}
     {enabled && !active && <p><a className="treasury-link" href="#basket-sale">Review basket sale price</a></p>}
     {review && !active && <div className="desk-swap-run-review">
       <p>{review.plan.pools.map(pool=>pool.symbol).join(" and ")} · 10 × {review.plan.inputToken
@@ -102,18 +106,51 @@ export function SwapRunPanel({controller}: {controller:ReturnType<typeof useSwap
         <p>Basket buyer pays {usdc(review.plan.price)}. Vault receives {usdc(review.plan.payout)} after a verified sale.</p>
         <p>Estimated buyer costs {usdc(review.plan.buyerCost)}.</p>
       </>}
-      <p>Swap gas limit {formatEther(BigInt(review.plan.gasCap))} test ETH from the project trader.</p>
+      {Boolean(review.plan.allowances?.length) && <div>
+        <p>The project trader will renew the following allowances for this batch.</p>
+        <ul>{review.plan.allowances?.map(approval=><li key={approval.token+approval.kind}>
+          {formatUnits(BigInt(approval.amount),6)} {approval.label} · {approval.kind === "permit" ? "Uniswap Router for two hours" : "Permit2 token allowance"}
+        </li>)}</ul>
+      </div>}
+      <p>Estimated trader gas {formatEther(BigInt(review.plan.estimatedGas))} test ETH.
+        {" "}Maximum {formatEther(BigInt(review.plan.gasCap))} test ETH.</p>
       <button disabled={busy} onClick={()=>void submit("start")}>
         {review.plan.settlementIssue ? "Run 10 swaps and collect fees" : "Run 10 swaps and settle"}
       </button>
     </div>}
     {run && <div className="desk-swap-run-activity">
-      <p role="status">{run.trades.length}/{recordingSwapCount} confirmed · {usdc(String(confirmedFees))} collected · {run.state}</p>
-      {run.reason && <p>{run.reason}</p>}
+      <p role="status">{runSummary(run)}</p>
       {active && <button disabled={busy || run.stop} onClick={()=>void submit("stop")}>Stop run</button>}
       {active && paused && <button disabled={busy} onClick={resume}>Resume run</button>}
+      <RunReceipts run={run} />
+    </div>}
+    {history.length > 0 && <div className="desk-swap-run-activity">
+      <h3>Previous runs</h3>
+      {history.map(previous=><details key={previous.id}>
+        <summary>{previous.startedAt ? new Date(previous.startedAt).toLocaleString() : previous.id.slice(0,8)} · {runSummary(previous)}</summary>
+        <RunReceipts run={previous} />
+      </details>)}
+    </div>}
+    {error && <p role="alert">{error}</p>}
+  </aside>;
+}
+
+function runSummary(run:SwapRunView) {
+  const fees = run.trades.reduce((sum,trade)=>sum+BigInt(trade.fee),0n);
+  return `${run.trades.length}/${recordingSwapCount} confirmed · ${usdc(String(fees))} collected · ${run.state}`;
+}
+
+function RunReceipts({run}: {run:SwapRunView}) {
+  const approvals = run.approvals ?? [], approvalCount = run.plan.allowances?.length ?? 0;
+  return <>
+      {approvalCount > 0 && <p>Allowances {approvals.length}/{approvalCount} confirmed
+        {approvals.map((hash,index)=><a key={hash} href={explorer+hash} target="_blank" rel="noreferrer" aria-label={`Allowance receipt ${index+1}`}>
+          {" "}{index+1} ↗
+        </a>)}
+      </p>}
+      {run.reason && <p>{run.reason}</p>}
       <ol aria-label="Recording swap receipts">
-        {run.pendingHash && <li><a href={explorer+run.pendingHash} target="_blank" rel="noreferrer">Submitted swap ↗</a></li>}
+        {run.pendingHash && <li><a href={explorer+run.pendingHash} target="_blank" rel="noreferrer">Submitted {run.pendingApproval ? "allowance" : "swap"} ↗</a></li>}
         {[...run.trades].reverse().map(trade=><li key={trade.hash}>
           <a href={explorer+trade.hash} target="_blank" rel="noreferrer">{usdc(trade.fee)} to jar ↗</a>
           <span>{formatUnits(BigInt(trade.output),6)} {trade.symbol} · Block {trade.block}</span>
@@ -123,7 +160,5 @@ export function SwapRunPanel({controller}: {controller:ReturnType<typeof useSwap
         <a href={explorer+run.releaseHash} target="_blank" rel="noreferrer">{usdc(run.credit)} credited to vault ↗</a>
         {" · "}<a href="#vault-balance-title">Review claim</a>
       </p>}
-    </div>}
-    {error && <p role="alert">{error}</p>}
-  </aside>;
+  </>;
 }

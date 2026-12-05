@@ -27,6 +27,12 @@ export async function readSwapRun(owner: Address): Promise<SwapRun | null> {
   return row?.run ?? null;
 }
 
+export async function recentSwapRuns(owner: Address): Promise<SwapRun[]> {
+  const {rows} = await database().query<{run:SwapRun}>(`SELECT run FROM jarx.swap_run_history
+    WHERE owner=$1 ORDER BY archived_at DESC, run_id DESC LIMIT 10`,[owner.toLowerCase()]);
+  return rows.map(row=>row.run);
+}
+
 export async function withSwapRunLock<T>(owner: Address, trader: Address, work: (
   run: SwapRun | null, save: (run: SwapRun) => Promise<void>,
 ) => Promise<T>) {
@@ -39,7 +45,12 @@ export async function withSwapRunLock<T>(owner: Address, trader: Address, work: 
     const {rows:[row]} = await connection.query("SELECT run FROM jarx.swap_runs WHERE owner=$1",[owner.toLowerCase()]);
     return await work(row?.run ?? null, async run => {
       // Commit the intent before broadcasting it. The other connection only holds the trader lock.
-      await database().query(`INSERT INTO jarx.swap_runs(owner,run) VALUES ($1,$2)
+      await database().query(`WITH archive AS (
+        INSERT INTO jarx.swap_run_history(owner,run_id,run)
+        SELECT owner,(run->>'id')::uuid,run FROM jarx.swap_runs WHERE owner=$1 AND (run->>'id') <> ($2::jsonb->>'id')
+        ON CONFLICT DO NOTHING
+      )
+      INSERT INTO jarx.swap_runs(owner,run) VALUES ($1,$2)
         ON CONFLICT(owner) DO UPDATE SET run=excluded.run`,[owner.toLowerCase(),run]);
     });
   } finally {

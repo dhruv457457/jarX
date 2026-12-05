@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
-  erc20Abi, formatUnits, getAddress, isAddress, isAddressEqual, isHash, keccak256, parseEther, parseUnits,
+  encodeFunctionData, erc20Abi, formatUnits, getAddress, isAddress, isAddressEqual, isHash, keccak256, parseEther, parseUnits,
   type Address,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -10,12 +10,13 @@ import { buyBasket } from "./buyer-execution";
 import { permit2, permitAbi, quoteRecordingSwap, recordingCredit, recordingFactory, recordingFactoryAbi,
   recordingDollar, recordingFee, recordingPoolFee, recordingSwap, recordingTokenNames } from "./recording-pools";
 import { swapRouter } from "./swap-types";
-import { recordingSwapCount, type RunPlan, type SwapRun } from "./swap-run-types";
+import { recordingSwapCount, type RunAllowance, type RunPlan, type SwapRun } from "./swap-run-types";
 import { baseClient, SetupNotice } from "./treasury-chain";
 import { baseTestId, testUsdc, type TreasuryProof } from "./treasury-types";
 import { saveBuyerReview, withSwapRunLock } from "./workspace-store";
 
 const swapGasLimit = 400_000n;
+const approvalGasLimit = 90_000n;
 const buyerGasCap = parseEther("0.002");
 const swapGasCap = parseEther("0.01");
 
@@ -78,13 +79,15 @@ export async function planSwapRun(config: Config, proof: TreasuryProof): Promise
         throw new SetupNotice("Verify the configured JarX Test Dollar.");
       }
       const required = projectDollar || !separateFee ? gross : fee*BigInt(recordingSwapCount);
-      return {balance,allowance,permit,required,label:projectDollar ? recordingDollar[1] : "Circle test USDC"};
+      return {token:asset,balance,allowance,permit,required,label:projectDollar ? recordingDollar[1] : "Circle test USDC"};
     })),
   ]);
-  for (const {balance,allowance,permit,required,label} of funds) {
+  const allowances: RunAllowance[] = [];
+  for (const {token,balance,allowance,permit,required,label} of funds) {
     if (balance < required) throw new SetupNotice(`The recording trader needs ${formatUnits(required,6)} ${label}.`);
-    if (allowance < required || permit[0] < required || BigInt(permit[1]) < block.timestamp+3600n) {
-      throw new SetupNotice("Refresh the recording trader’s scoped Permit2 allowance for "+label+".");
+    if (allowance < required) allowances.push({token,label,amount:String(required),kind:"token"});
+    if (permit[0] < required || BigInt(permit[1]) < block.timestamp+3600n) {
+      allowances.push({token,label,amount:String(required),kind:"permit",expiration:Number(block.timestamp)+7200});
     }
   }
   const {snapshot} = review;
@@ -111,28 +114,39 @@ export async function planSwapRun(config: Config, proof: TreasuryProof): Promise
       const [four,five] = await Promise.all([4n,5n].map(count=>quoteRecordingSwap(client,pool,net*count,block.number,input)));
       const minimum = (five-four)*98n/100n;
       if (minimum <= 0n) throw new SetupNotice("One recording pool has insufficient test liquidity.");
-      const data = recordingSwap(trader,proof.jar,pool,amount,minimum,block.timestamp+300n,input);
-      const gas = await client.estimateGas({account:trader,to:swapRouter,data});
-      if (gas*12n/10n > swapGasLimit) throw new SetupNotice("A recording pool exceeds the per-swap gas budget.");
+      if (!allowances.length) {
+        const data = recordingSwap(trader,proof.jar,pool,amount,minimum,block.timestamp+300n,input);
+        const gas = await client.estimateGas({account:trader,to:swapRouter,data});
+        if (gas*12n/10n > swapGasLimit) throw new SetupNotice("A recording pool exceeds the per-swap gas budget.");
+      }
       return String(minimum);
     })),
   ]);
-  const estimatedGas = fees && l1 !== null ? (fees.maxFeePerGas*swapGasLimit+l1)*BigInt(recordingSwapCount) : null;
+  const estimatedGas = fees && l1 !== null ? (fees.maxFeePerGas*swapGasLimit+l1)*BigInt(recordingSwapCount)
+    + (fees.maxFeePerGas*approvalGasLimit+l1)*BigInt(allowances.length) : null;
   if (estimatedGas === null || estimatedGas > swapGasCap || eth < estimatedGas) {
     throw new SetupNotice("The trader’s Base Sepolia gas estimate exceeds its balance or recording budget.");
   }
   return {trader,buyer,jar:proof.jar,vault:proof.vault,pools,amount:String(amount),fee:String(fee),
     minimum:minima,price:String(price),payout:snapshot.payout,gasCap:String(swapGasCap),buyerGasCap:String(buyerGasCap),
     releaseNonce:snapshot.nonce,estimatedGas:String(estimatedGas),buyerCost:String(buyerCost),
-    ...(separateFee ? {inputToken:input} : {}),settlementIssue};
+    ...(separateFee ? {inputToken:input} : {}),settlementIssue,allowances};
 }
 
 export function visibleSwapRun(run: SwapRun | null) {
   if (!run) return null;
   const {pending,...view} = run;
-  return {...view,pendingHash:pending?.hash};
+  return {...view,pendingHash:pending?.hash,pendingApproval:Boolean(pending?.approval)};
 }
 export type SwapRunView = NonNullable<ReturnType<typeof visibleSwapRun>>;
+
+function approvalCall(approval: RunAllowance) {
+  const amount = BigInt(approval.amount);
+  return approval.kind === "token"
+    ? {to:approval.token,data:encodeFunctionData({abi:erc20Abi,functionName:"approve",args:[permit2,amount]})}
+    : {to:permit2,data:encodeFunctionData({abi:permitAbi,functionName:"approve",
+      args:[approval.token,swapRouter,amount,approval.expiration!]})};
+}
 
 async function minedSwapAtNonce(client: ReturnType<typeof baseClient>, address: Address, nonce: number, fromBlock: bigint) {
   const safe = await client.getBlock({blockTag:"safe"});
@@ -152,9 +166,10 @@ export async function changeSwapRun(config: Config, proof: TreasuryProof, action
   return withSwapRunLock(proof.collector,config.trader.address,async (previous,save)=>{
     if (action === "start") {
       if (previous && (previous.state === "running" || previous.state === "waiting" || previous.pending)) return previous;
+      if ((previous?.id ?? null) !== (id ?? null)) throw new SetupNotice("The latest run changed. Review the next batch again.");
       const plan = await planSwapRun(config,proof);
       if (reviewed !== planKey(plan)) throw new SetupNotice("The reviewed swap terms changed. Get a fresh preflight.");
-      const run: SwapRun = {id:randomUUID(),state:"running",plan,trades:[],spentGas:"0"};
+      const run: SwapRun = {id:randomUUID(),state:"running",plan,trades:[],spentGas:"0",startedAt:Date.now()};
       await save(run);
       return run;
     }
@@ -199,6 +214,7 @@ export async function changeSwapRun(config: Config, proof: TreasuryProof, action
       await save(run);
       return run;
     }
+    const approval = run.plan.allowances?.[run.approvals?.length ?? 0];
     const poolIndex = index % run.plan.pools.length;
     const pool = run.plan.pools[poolIndex], amount = BigInt(run.plan.amount), minimum = BigInt(run.plan.minimum[poolIndex]);
     const pending = run.pending;
@@ -222,10 +238,14 @@ export async function changeSwapRun(config: Config, proof: TreasuryProof, action
       if (head <= receipt.blockNumber) return run;
       const block = await client.getBlock({blockNumber:receipt.blockNumber});
       if (block.hash !== receipt.blockHash) return run;
-      const trade = recordingCredit(receipt,config.trader.address,proof.jar,pool,amount,minimum,run.plan.inputToken);
+      const trade = pending.approval ? null : recordingCredit(receipt,config.trader.address,proof.jar,pool,amount,minimum,run.plan.inputToken);
+      const tx = pending.approval && receipt.status === "success" ? await client.getTransaction({hash:receipt.transactionHash}) : null;
+      const approved = pending.approval && tx?.to && isAddressEqual(tx.from,config.trader.address) &&
+        isAddressEqual(tx.to,pending.approval.to) && tx.input === pending.approval.data;
       delete run.pending;
-      if (trade) {
-        run.trades.push({...trade,time:Number(block.timestamp)});
+      if (trade || approved) {
+        if (trade) run.trades.push({...trade,time:Number(block.timestamp)});
+        else (run.approvals ??= []).push(receipt.transactionHash);
         const settledGas = receipt.gasUsed*receipt.effectiveGasPrice+(receipt.l1Fee ?? 0n);
         const reservedGas = BigInt(pending.gasBudget);
         run.spentGas = String(BigInt(run.spentGas)+(settledGas > reservedGas ? settledGas : reservedGas));
@@ -233,26 +253,32 @@ export async function changeSwapRun(config: Config, proof: TreasuryProof, action
         delete run.reason;
       } else {
         run.state = "failed";
-        run.reason = "The swap reverted or its jar credit did not match the plan. Receipt " + receipt.transactionHash;
+        run.reason = (pending.approval ? "The allowance transaction did not match the approved plan. Receipt "
+          : "The swap reverted or its jar credit did not match the plan. Receipt ") + receipt.transactionHash;
       }
       await save(run);
       return run;
     }
     const block = await client.getBlock();
-    const data = recordingSwap(config.trader.address,proof.jar,pool,amount,minimum,block.timestamp+300n,run.plan.inputToken);
+    if (approval?.expiration && BigInt(approval.expiration) <= block.timestamp) {
+      throw new SetupNotice("The reviewed allowance expired. Stop the run and review a fresh batch.");
+    }
+    const call = approval ? approvalCall(approval) : {to:swapRouter,
+      data:recordingSwap(config.trader.address,proof.jar,pool,amount,minimum,block.timestamp+300n,run.plan.inputToken)};
     const [[fees,l1],gasEstimate,nonce] = await Promise.all([
       estimateBaseFees(client,block.number),
-      client.estimateGas({account:config.trader.address,to:swapRouter,data}),
+      client.estimateGas({account:config.trader.address,...call}),
       client.getTransactionCount({address:config.trader.address,blockTag:"pending"}),
     ]);
     const gas = gasEstimate*12n/10n;
     const budget = fees && l1 !== null ? fees.maxFeePerGas*gas+l1 : null;
-    if (!fees || budget === null || gas > swapGasLimit || BigInt(run.spentGas)+budget > BigInt(run.plan.gasCap)) {
-      throw new SetupNotice("The next swap exceeds the remaining gas budget. Check again when costs fall.");
+    if (!fees || budget === null || gas > (approval ? approvalGasLimit : swapGasLimit) || BigInt(run.spentGas)+budget > BigInt(run.plan.gasCap)) {
+      throw new SetupNotice("The next transaction exceeds the remaining gas budget. Check again when costs fall.");
     }
-    const raw = await config.trader.signTransaction({type:"eip1559",chainId:baseTestId,to:swapRouter,data,nonce,gas,
+    const raw = await config.trader.signTransaction({type:"eip1559",chainId:baseTestId,...call,nonce,gas,
       maxFeePerGas:fees.maxFeePerGas,maxPriorityFeePerGas:fees.maxPriorityFeePerGas,value:0n});
-    run.pending = {raw,hash:keccak256(raw),nonce,gasBudget:String(budget),fromBlock:String(block.number)};
+    run.pending = {raw,hash:keccak256(raw),nonce,gasBudget:String(budget),fromBlock:String(block.number),
+      ...(approval ? {approval:call} : {})};
     await save(run);
     await client.sendRawTransaction({serializedTransaction:raw}).catch(()=>undefined);
     return run;
@@ -261,5 +287,6 @@ export async function changeSwapRun(config: Config, proof: TreasuryProof, action
 
 export function planKey(plan: RunPlan) {
   return JSON.stringify([plan.trader,plan.buyer,plan.jar,plan.vault,plan.pools.map(pool=>pool.address),plan.amount,
-    plan.inputToken ?? testUsdc,plan.minimum,plan.price,plan.payout,plan.releaseNonce,plan.gasCap,plan.buyerGasCap,Boolean(plan.settlementIssue)]);
+    plan.inputToken ?? testUsdc,plan.minimum,plan.price,plan.payout,plan.releaseNonce,plan.gasCap,plan.buyerGasCap,
+    Boolean(plan.settlementIssue),plan.allowances?.map(({token,kind,amount})=>[token,kind,amount]) ?? []]);
 }

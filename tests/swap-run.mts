@@ -18,7 +18,7 @@ import { swapRouter } from "../lib/swap-types";
 import { changeSwapRun, planKey, planSwapRun, recordingConfig, visibleSwapRun } from "../lib/swap-run";
 import { recoverProof, registry, setupData } from "../lib/treasury-chain";
 import { testUsdc, vaultAbi } from "../lib/treasury-types";
-import { readSwapRun, recentPayouts, startJob } from "../lib/workspace-store";
+import { readSwapRun, recentPayouts, recentSwapRuns, startJob } from "../lib/workspace-store";
 import { migrate } from "../scripts/migrate.mjs";
 
 async function freePort() {
@@ -110,16 +110,17 @@ try {
   assert.equal(await balance(proof.vault),0n);
 
   await confirmed(await wallet.sendTransaction(basketPriceCall(proof,50_000n,2n)));
-  const traderWallet = createWalletClient({chain:baseSepolia,account:trader,transport});
-  const expiry = Number((await client.getBlock()).timestamp)+7*86400;
-  for (const [asset,amount] of [[config.input,5_000_000_000n],[testUsdc,10_000_000n]] as const) {
-    await confirmed(await traderWallet.writeContract({address:asset,abi:erc20Abi,functionName:"approve",args:[permit2,amount]}));
-    await confirmed(await traderWallet.writeContract({address:permit2,abi:permitAbi,functionName:"approve",args:[asset,swapRouter,amount,expiry]}));
-  }
   const plan = await planSwapRun(config,proof);
   assert.equal(plan.settlementIssue,undefined);
-  const run = (await changeSwapRun(config,proof,"start",undefined,planKey(plan)))!;
-  assert.equal((await changeSwapRun(config,proof,"start",undefined,planKey(plan)))?.id,run.id);
+  assert.equal(plan.allowances?.length,4);
+  assert.deepEqual(plan.allowances?.map(({kind,amount})=>[kind,amount]),
+    [["token","5000000000"],["permit","5000000000"],["token","10000000"],["permit","10000000"]]);
+  await assert.rejects(changeSwapRun(config,proof,"start",undefined,planKey(plan)),/latest run changed/);
+  const run = (await changeSwapRun(config,proof,"start",collection.id,planKey(plan)))!;
+  assert.equal((await changeSwapRun(config,proof,"start",collection.id,planKey(plan)))?.id,run.id);
+  assert.deepEqual((await recentSwapRuns(owner.address)).map(item=>item.id),[collection.id]);
+  assert.equal((await recentSwapRuns(owner.address))[0].trades.length,10);
+  assert.deepEqual(await recentSwapRuns(buyer.address),[]);
   let observedFeesBeforeSettlement = false;
   for (let i=0;i<65;i++) {
     const progress = (await changeSwapRun(config,proof,"advance",run.id))!;
@@ -137,6 +138,12 @@ try {
   assert.ok(observedFeesBeforeSettlement);
   assert.equal(saved.id,run.id);
   assert.equal(saved.state,"settled");
+  assert.equal(new Set(saved.approvals).size,4);
+  for (const asset of [config.input,testUsdc]) {
+    assert.equal(await client.readContract({address:asset,abi:erc20Abi,functionName:"allowance",args:[trader.address,permit2]}),0n);
+    const [remaining] = await client.readContract({address:permit2,abi:permitAbi,functionName:"allowance",args:[trader.address,asset,swapRouter]});
+    assert.equal(remaining,0n);
+  }
   assert.equal(new Set(saved.trades.map(trade=>trade.hash)).size,10);
   assert.deepEqual([...new Set(saved.trades.map(trade=>trade.symbol))],["jxPEPE","jxDOGE"]);
   assert.ok(saved.trades.every(trade=>trade.fee === "1000000"));
@@ -145,7 +152,7 @@ try {
   await confirmed(await wallet.writeContract({address:proof.vault,abi:vaultAbi,functionName:"withdraw",args:[20_000n]}));
   assert.equal(await balance(proof.vault),30_000n);
   assert.equal(await balance(owner.address),20_000n);
-  console.log("PASS collection with a blocked sale, verified basket credit, persisted swap runs, and partial owner claim on the Base Sepolia fork.");
+  console.log("PASS two batches, four scoped allowance renewals, archived receipts, verified basket credit, and partial owner claim on the Base Sepolia fork.");
 } finally {
   fork.kill();
   await (globalThis as typeof globalThis & {jarxPool?:pg.Pool}).jarxPool?.end();

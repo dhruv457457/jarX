@@ -9,7 +9,7 @@ import type { RecordingPool } from "./swap-run-types";
 
 export const recordingFactory = "0x4752ba5DBc23f44D87826276BF6Fd6b1C372aD24";
 export const positionManager = "0x27F971cb582BF9E50F397e4d29a5C7A34f11faA2";
-export const permit2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3";
+export const permit2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3" as const;
 export const recordingPoolFee = 500;
 export const recordingTokenNames = [["JarX Test PEPE","jxPEPE"],["JarX Test DOGE","jxDOGE"]] as const;
 export const recordingDollar = ["JarX Test Dollar","jxUSD"] as const;

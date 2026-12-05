@@ -3,7 +3,7 @@ import { requestOrigin, sessionOwner } from "../../../../lib/session-request";
 import { changeSwapRun, planKey, planSwapRun, recordingConfig, visibleSwapRun } from "../../../../lib/swap-run";
 import { SetupNotice } from "../../../../lib/treasury-chain";
 import { testUsdc } from "../../../../lib/treasury-types";
-import { readSwapRun, workspaceState } from "../../../../lib/workspace-store";
+import { readSwapRun, recentSwapRuns, workspaceState } from "../../../../lib/workspace-store";
 
 function json(body: unknown, status = 200) {
   return Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
@@ -19,8 +19,9 @@ export async function GET(request: NextRequest) {
   if (!owner) return json({error:"Reconnect to view the swap run."},401);
   try {
     const config = recordingConfig(owner);
+    const [run,history] = await Promise.all([readSwapRun(owner),recentSwapRuns(owner)]);
     return json({enabled:Boolean(config),inputAsset:config?.input === testUsdc ? "test USDC" : "jxUSD",
-      run:config ? visibleSwapRun(await readSwapRun(owner)) : null});
+      run:visibleSwapRun(run),history:history.map(visibleSwapRun)});
   } catch {
     return json({error:"JarX couldn’t load the swap run."},503);
   }
@@ -44,7 +45,7 @@ export async function POST(request: NextRequest) {
     }
     const run = await changeSwapRun(config,proof,action,id,reviewed);
     if (!run) return json({busy:true,run:visibleSwapRun(await readSwapRun(owner))});
-    return json({run:visibleSwapRun(run)});
+    return json({run:visibleSwapRun(run),...(action === "start" ? {history:(await recentSwapRuns(owner)).map(visibleSwapRun)} : {})});
   } catch (error) {
     return error instanceof SetupNotice ? json({error:error.message},409)
       : json({error:"JarX couldn’t advance the swap run. Check the network and retry."},503);
