@@ -14,12 +14,13 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { baseSepolia, sepolia } from "viem/chains";
 import { inspectDelivery } from "../lib/delivery";
 import { sepoliaUsdc } from "../lib/delivery-types";
-import { ethereumJarFactory, ethereumJars } from "../lib/ethereum-jar";
-import { burnEthereumJar, createEthereumJar } from "../lib/ethereum-jar-types";
+import { sourceJarFactory, sourceJars } from "../lib/source-jar";
+import { burnSourceJar, createSourceJar } from "../lib/source-jar-types";
 import { basketPriceCall } from "../lib/release-types";
 import { permit2, permitAbi } from "../lib/recording-pools";
 import { swapRouter } from "../lib/swap-types";
 import { changeSwapRun, planKey, planSwapRun, recordingConfig, visibleSwapRun } from "../lib/swap-run";
+import type { SwapRun } from "../lib/swap-run-types";
 import { recoverProof, registry, setupData } from "../lib/treasury-chain";
 import { testUsdc, vaultAbi, type TreasuryProof } from "../lib/treasury-types";
 import { readSwapRun, recentPayouts, recentSwapRuns, startJob } from "../lib/workspace-store";
@@ -40,7 +41,7 @@ const chain = ethereum ? sepolia : baseSepolia;
 const usdc = ethereum ? sepoliaUsdc : testUsdc;
 const fork = spawn("anvil",["--host","127.0.0.1","--port",String(port),"--chain-id",String(chain.id),"--block-time","1","--gas-price","0",
   "--fork-url",process.env.JARX_TEST_FORK_URL ?? (ethereum ? "https://ethereum-sepolia-rpc.publicnode.com" : "https://sepolia.base.org"),
-  "--fork-block-number",ethereum ? "12277640" : "67451059","--silent"],
+  "--fork-block-number",process.env.JARX_TEST_FORK_BLOCK ?? (ethereum ? "12277640" : "67451059"),"--silent"],
   {stdio:"ignore",windowsHide:true});
 const db = new EmbeddedPostgres({databaseDir:join(dir,"pg"),port:dbPort,password:"fixture-only",user:"postgres",persistent:false,
   onLog:()=>{},onError:()=>{}});
@@ -110,13 +111,14 @@ async function checkBaseBatches() {
   const input = stdout.match(/^JARX_RECORDING_INPUT_TOKEN=(.+)$/m)?.[1].trim();
   assert.ok(input);
   Object.assign(process.env,env,{JARX_RECORDING_TOKENS:tokens,JARX_RECORDING_INPUT_TOKEN:input});
-  const config = recordingConfig(owner.address)!;
+  const config = recordingConfig(owner.address);
+  if (!config || config.chain!==baseSepolia.id) throw new Error("Expected a Base recording configuration.");
   assert.equal(recordingConfig(buyer.address),null);
   const collectionPlan = await planSwapRun(config,proof);
   assert.match(collectionPlan.settlementIssue ?? "",/basket costs 25 test USDC/i);
   const collection = (await changeSwapRun(config,proof,"start",undefined,planKey(collectionPlan)))!;
   for (let i=0;i<65;i++) {
-    const current = (await changeSwapRun(config,proof,"advance",collection.id))!;
+    const current: SwapRun = (await changeSwapRun(config,proof,"advance",collection.id))!;
     if (current.state === "collected") break;
     assert.equal(current.state,"running",current.reason);
     await delay(900);
@@ -142,7 +144,7 @@ async function checkBaseBatches() {
   assert.deepEqual(await recentSwapRuns(buyer.address),[]);
   let observedFeesBeforeSettlement = false;
   for (let i=0;i<65;i++) {
-    const progress = (await changeSwapRun(config,proof,"advance",run.id))!;
+    const progress: SwapRun = (await changeSwapRun(config,proof,"advance",run.id))!;
     if (progress.pending) assert.ok(!("pending" in visibleSwapRun(progress)!));
     if (progress.state === "settled") break;
     assert.ok(["running","waiting"].includes(progress.state),progress.reason);
@@ -184,11 +186,11 @@ async function checkEthereumBatch() {
   assert.ok(tokens && input,"Two initialized Uniswap v3 pools and their jxUSD token were deployed.");
   Object.assign(process.env,env,{JARX_ETH_RECORDING_TOKENS:tokens,JARX_ETH_RECORDING_INPUT_TOKEN:input});
 
-  const factory = (await ethereumJarFactory())!;
+  const factory = (await sourceJarFactory("ethereum-base"))!;
   const vault = "0xe7312CFECfe8f234C75696E845399941D0155962";
-  await confirmed(await wallet.sendTransaction(createEthereumJar(factory.factory,vault)));
-  await confirmed(await wallet.sendTransaction(createEthereumJar(factory.factory,vault)));
-  const [first,selected] = await ethereumJars(factory,owner.address,vault);
+  await confirmed(await wallet.sendTransaction(createSourceJar(factory.factory,vault)));
+  await confirmed(await wallet.sendTransaction(createSourceJar(factory.factory,vault)));
+  const [first,selected] = await sourceJars(factory,owner.address,vault);
   const proof: TreasuryProof = {collector:owner.address,chainId:baseSepolia.id,vault,
     jar:owner.address,releaser:owner.address,factory:owner.address,jarFactory:owner.address,
     resource:owner.address,recipient:vault,threshold:"25000000",block:"67451059",hash:zeroHash};
@@ -200,7 +202,7 @@ async function checkEthereumBatch() {
   assert.equal(plan.fee,"160000");
   const run = (await changeSwapRun(config,proof,"start",undefined,planKey(plan),selected.address))!;
   for (let i=0;i<65;i++) {
-    const progress = (await changeSwapRun(config,proof,"advance",run.id))!;
+    const progress: SwapRun = (await changeSwapRun(config,proof,"advance",run.id))!;
     if (progress.state === "collected") break;
     assert.equal(progress.state,"running",progress.reason);
     await delay(900);
@@ -212,7 +214,7 @@ async function checkEthereumBatch() {
   assert.equal(await balance(first.address),0n);
   assert.equal(await balance(selected.address),1_600_000n);
   const deadline = Number((await client.getBlock()).timestamp) + 300;
-  const hash = await wallet.sendTransaction(burnEthereumJar(selected.address,1_600_000n,90_000n,deadline));
+  const hash = await wallet.sendTransaction(burnSourceJar(selected.address,1_600_000n,90_000n,deadline));
   await confirmed(hash);
   assert.equal(await balance(selected.address),0n);
   const delivery = await inspectDelivery(owner.address,hash,null,null,"ethereum-base",vault);

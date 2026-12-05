@@ -7,7 +7,7 @@ import {
   deliveryCall,deliveryRoutes,deliveryStateLabel,messageTransmitter,transmitterAbi,type DeliveryQuote,type DeliveryRecord,type DeliveryRoute,type DeliveryState,
 } from "../../lib/delivery-types";
 import {useWallet} from "../wallet";
-import {burnEthereumJar} from "../../lib/ethereum-jar-types";
+import {burnSourceJar} from "../../lib/source-jar-types";
 import type {TreasuryDecision} from "../../lib/treasury-policy";
 import {DeliveryAuthorization} from "./delivery-permission";
 
@@ -200,7 +200,7 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
       const result = await request({action,recipient,amount:String(amount),maxFee:quote.maxFee,revision,sourceJar,deadline,
         conversionHash:sourceJar ? undefined : conversionHash,
         ...(destinationVault ? {feeLimitBps:Number(parseUnits(feeLimit,2))} : {})});
-      const expected = sourceJar ? burnEthereumJar(sourceJar,amount,BigInt(quote.maxFee),deadline)
+      const expected = sourceJar ? burnSourceJar(sourceJar,amount,BigInt(quote.maxFee),deadline)
         : deliveryCall(action,recipient,amount,BigInt(quote.maxFee),route);
       if (!isAddressEqual(result.to,expected.to) || result.data !== expected.data) {
         throw new Error("The transaction details differ from the delivery you reviewed.");

@@ -28,6 +28,7 @@ export const deliveryRoutes = {
   },
 } as const;
 export type DeliveryRoute = keyof typeof deliveryRoutes;
+export type SourceJarRoute = "arc-base" | "ethereum-base";
 
 export const messengerAbi = parseAbi([
   "function remoteTokenMessengers(uint32 domain) view returns(bytes32)",

@@ -6,7 +6,8 @@ import { LoadingGlass } from "./loading-glass";
 import { Activity, ArrowRight, BookOpen, GlassWater, ReceiptText, RotateCw, ShoppingBasket } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Address, Hex } from "viem";
-import { sepoliaId, type DeliveryRoute } from "../../lib/delivery-types";
+import { arcTestId } from "../../lib/arc-swap";
+import { sepoliaId, type DeliveryRoute, type SourceJarRoute } from "../../lib/delivery-types";
 import { swapVenues } from "../../lib/swap-types";
 import type { TreasuryDecision } from "../../lib/treasury-policy";
 import type { RecordingChain } from "../../lib/swap-run-types";
@@ -15,7 +16,7 @@ import { BuyerReview } from "./buyer-review";
 import { ConvertEthereumFees } from "./conversion";
 import { DashboardActivity, DashboardOverview, routeAnchors } from "./dashboard";
 import { TreasuryDelivery } from "./delivery";
-import { EthereumJarPicker, useEthereumJars } from "./ethereum-jars";
+import { SourceJarPicker, useSourceJars } from "./source-jars";
 import { FeeFlow } from "./fee-flow";
 import { NetworkMark, networkNames } from "./workspace-assets";
 import { JarSettlement } from "./jar-settlement";
@@ -94,10 +95,11 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
   const [converted, setConverted] = useState<{ amount: string; hash: Hex }>();
   const [savedRoute, setSavedRoute] = useState<DeliveryRoute>("base-ethereum");
   const [recordingChain, setRecordingChain] = useState<RecordingChain>(baseTestId);
-  const [recordingJar, setRecordingJar] = useState<Address>();
-  const [deliveryJar, setDeliveryJar] = useState<Address>();
+  const [recordingJars, setRecordingJars] = useState<Partial<Record<SourceJarRoute,Address>>>({});
+  const [deliveryJars, setDeliveryJars] = useState<Partial<Record<SourceJarRoute,Address>>>({});
+  const recordingRoute = recordingChain===arcTestId ? "arc-base" : recordingChain===sepoliaId ? "ethereum-base" : undefined;
   const refresh = useCallback(() => setRevision(value => value + 1), []);
-  const swapRun = useSwapRun(proof.collector,refresh,recordingChain,recordingJar);
+  const swapRun = useSwapRun(proof.collector,refresh,recordingChain,recordingRoute ? recordingJars[recordingRoute] : undefined);
   const projectRuns = useMemo(()=>swapRun.run ? [swapRun.run,...swapRun.history] : swapRun.history,[swapRun.run,swapRun.history]);
   const onConverted = useCallback((amount: string, hash: Hex) => { setConverted({ amount, hash }); refresh(); }, [refresh]);
   const operations = useTreasuryOperations({ owner: proof.collector, revision, onChecked: refresh });
@@ -105,20 +107,27 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
   const activeRoute = anchor.startsWith("arc-") ? "arc-base"
     : anchor.startsWith("ethereum-") || anchor === "conversion-title" ? "ethereum-base"
       : anchor === "delivery-title" ? "base-ethereum" : savedRoute;
-  const ethereumJars = useEthereumJars(proof.collector,proof.vault,
-    ((view === "fee-sources" || view === "swap-demo") && recordingChain === sepoliaId) ||
+  const choosingBatch = view === "fee-sources" || view === "swap-demo";
+  const ethereumJars = useSourceJars(proof.collector,proof.vault,"ethereum-base",
+    (choosingBatch && recordingRoute === "ethereum-base") ||
     (view === "delivery" && activeRoute === "ethereum-base"),revision);
+  const arcJars = useSourceJars(proof.collector,proof.vault,"arc-base",
+    (choosingBatch && recordingRoute === "arc-base") || (view === "delivery" && activeRoute === "arc-base"),revision);
+  const jars = {"ethereum-base":ethereumJars,"arc-base":arcJars};
+  const selectDeliveryJar = (route:SourceJarRoute,jar?:Address) => setDeliveryJars(previous=>({...previous,[route]:jar}));
 
   const recordingPicker = <>
     <label>Batch network
       <select value={recordingChain} disabled={swapRun.active || swapRun.busy}
-        onChange={event=>setRecordingChain(event.target.value === String(sepoliaId) ? sepoliaId : baseTestId)}>
+        onChange={event=>setRecordingChain(event.target.value === String(arcTestId) ? arcTestId
+          : event.target.value === String(sepoliaId) ? sepoliaId : baseTestId)}>
         <option value={baseTestId}>Base Sepolia</option>
         <option value={sepoliaId}>Ethereum Sepolia</option>
+        <option value={arcTestId}>Arc Testnet</option>
       </select>
     </label>
-    {recordingChain === sepoliaId && <EthereumJarPicker controller={ethereumJars}
-      value={recordingJar} onChange={setRecordingJar} disabled={swapRun.active || swapRun.busy} />}
+    {recordingRoute && <SourceJarPicker controller={jars[recordingRoute]} value={recordingJars[recordingRoute]}
+      onChange={jar=>setRecordingJars(previous=>({...previous,[recordingRoute]:jar}))} disabled={swapRun.active || swapRun.busy} />}
   </>;
 
   useEffect(() => {
@@ -178,7 +187,7 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
       <div className="desk-swap-layout desk-collection-layout">
         <FeeFlow data={data} owner={proof.collector} sources={sources} visible={view==="fee-sources"}
           network={feeNetwork} onNetwork={setFeeNetwork} projectRuns={projectRuns} />
-        <SwapRunPanel controller={swapRun} networkPicker={recordingPicker} onReviewJar={setDeliveryJar} />
+        <SwapRunPanel controller={swapRun} networkPicker={recordingPicker} onReviewJar={selectDeliveryJar} />
       </div>
       {data && <OperationsCharts operations={data} network={feeNetwork} onNetwork={setFeeNetwork}
         projectRuns={projectRuns} />}
@@ -191,11 +200,11 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
     </section>
 
     <section className="desk-pane" id="swap-demo" hidden={view !== "swap-demo"}>
-      <PageTitle title="Swaps">Trade manually or run a project-funded batch on Base or Ethereum Sepolia.</PageTitle>
+      <PageTitle title="Swaps">Trade manually or run a project-funded batch on Base, Ethereum, or Arc.</PageTitle>
       <SectionLinks active={view} links={feeViews} />
       {(openedSwap || view === "swap-demo") && <div className="desk-swap-layout">
         <SwapWorkbench proof={proof} sources={sources} onFeeConfirmed={refresh} />
-        <SwapRunPanel controller={swapRun} networkPicker={recordingPicker} onReviewJar={setDeliveryJar} />
+        <SwapRunPanel controller={swapRun} networkPicker={recordingPicker} onReviewJar={selectDeliveryJar} />
       </div>}
     </section>
 
@@ -237,18 +246,18 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
           aria-current={id === activeRoute ? "page" : undefined}>{label}</a>)}
       </nav>
       {routes.map(({ id, section }) => <div id={section} key={id} hidden={id !== activeRoute} className="desk-delivery-route" data-motion-target>
-        {id === "ethereum-base" && <EthereumJarPicker controller={ethereumJars}
-          value={deliveryJar} onChange={setDeliveryJar} allowWallet />}
-        {id === "ethereum-base" && !deliveryJar && <ConvertEthereumFees owner={proof.collector} onConverted={onConverted}
+        {id !== "base-ethereum" && <SourceJarPicker controller={jars[id]}
+          value={deliveryJars[id]} onChange={jar=>selectDeliveryJar(id,jar)} allowWallet />}
+        {id === "ethereum-base" && !deliveryJars[id] && <ConvertEthereumFees owner={proof.collector} onConverted={onConverted}
           refresh={revision} visible={view === "delivery" && activeRoute === id} />}
         <TreasuryDelivery owner={proof.collector} route={id} historyRefresh={revision}
           proposal={id === "base-ethereum" ? deliveryReview : undefined}
           destinationVault={id === "base-ethereum" ? undefined : proof.vault}
           onReceiptChange={refresh}
           suggestedAmount={id === "ethereum-base" ? converted : undefined}
-          sourceJar={id === "ethereum-base" ? deliveryJar : undefined}
-          sourceJarBalance={id === "ethereum-base"
-            ? ethereumJars.data?.jars.find(jar=>jar.address===deliveryJar)?.balance : undefined} />
+          sourceJar={id !== "base-ethereum" ? deliveryJars[id] : undefined}
+          sourceJarBalance={id !== "base-ethereum"
+            ? jars[id].data?.jars.find(jar=>jar.address===deliveryJars[id])?.balance : undefined} />
       </div>)}
     </section>
 

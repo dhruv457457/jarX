@@ -66,6 +66,15 @@ Run `npx tsx tests/swap-run.mts` after compiling the token for a local Base Sepo
 
 Run `npx tsx tests/swap-run.mts --ethereum` after compiling both contracts to verify the swaps and source receipt on a local Ethereum Sepolia fork. Circle cannot attest to a local fork transaction. [Uniswap Ethereum Sepolia deployments](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-ethereum-deployments) · [Circle contract addresses](https://developers.circle.com/cctp/references/contract-addresses)
 
+## Record an Arc Testnet swap run
+
+1. Set `JARX_ARC_RECORDING_TRADER_KEY` for a dedicated project trader. With `JARX_ARC_RECORDING_AMOUNT=5`, the trader needs 50 test USDC for ten trades plus gas paid in Arc test USDC. Run `forge build contracts/src/EthereumFeeJarFactory.sol`.
+2. Preview the factory setup with `node --env-file=.env.local --import tsx scripts/prepare-recording-pools.mts --arc`. Once the trader has gas, review the 0.25 test USDC setup cap and repeat with `--execute`. Include the verified `deployments/arc-testnet-jar-factory.json` with the app and restart. The batch uses the existing Uniswap v4 USDC/EURC pool and requires no new liquidity.
+3. Open **Fee sources → Swaps → Project swap run → Arc Testnet**. Select an Arc fee jar or create one in 1Shot. Review the project-funded input, gas, and minimum EURC output before starting ten swaps. Each default swap sends 0.01 Circle test USDC to the chosen jar. Trader EURC and jar fees are both verified in the same receipt.
+4. Open **Review Arc Testnet jar delivery**. The owner can send collected USDC to the Base vault after approving in 1Shot. If the Circle fee exceeds the configured limit, leave the fees to accumulate or review a different limit. The claim balance updates after the Base receipt is verified.
+
+Run `npx tsx tests/arc-swap.mts --batch` after compiling the factory to simulate the batch against current Arc Testnet state. Simulation checks a collector-owned jar, ten transfers into that jar, and the resulting Circle burn to the configured Base vault. The public route still requires a live source transaction and a verified Base credit. [Arc testnet USDC](https://docs.arc.io/arc/references/contract-addresses) · [Circle contract addresses](https://developers.circle.com/cctp/references/contract-addresses)
+
 ## Build checks
 
 GitHub Actions runs the production build, TypeScript checks, contract tests, storage and setup tests, delivery receipt tests, and the collector walkthrough against a disposable database and a fixture wallet. The fixture does not need project keys or live testnet liquidity. Live 1Shot passkeys and relayer behavior are checked separately at the HTTPS release URL.

@@ -2,22 +2,23 @@
 
 import { useCallback, useEffect, useId, useState } from "react";
 import { formatEther, formatUnits, type Address } from "viem";
+import { arcTestId } from "../../lib/arc-swap";
 import type { SwapRunView } from "../../lib/swap-run";
 import { recordingSwapCount, type RecordingChain, type RunPlan } from "../../lib/swap-run-types";
 import {baseTestId} from "../../lib/treasury-types";
-import {deliveryRoutes,sepoliaId} from "../../lib/delivery-types";
+import {deliveryRoutes,sepoliaId,type SourceJarRoute} from "../../lib/delivery-types";
 
 const usdc = (amount: string) => formatUnits(BigInt(amount),6) + " test USDC";
 
 export function useSwapRun(owner:Address,onTreasuryChanged:()=>void,chain:RecordingChain=baseTestId,jar?:Address) {
   const [enabled,setEnabled] = useState(false);
-  const [ethereumEnabled,setEthereumEnabled] = useState(false);
+  const [sourceEnabled,setSourceEnabled] = useState({[sepoliaId]:false,[arcTestId]:false});
   const [inputAsset,setInputAsset] = useState("");
   const [run,setRun] = useState<SwapRunView | null>(null);
   const [history,setHistory] = useState<SwapRunView[]>([]);
   const [preview,setReview] = useState<{plan:RunPlan;reviewed:string}>();
   const review = (preview?.plan.chain ?? baseTestId)===chain &&
-    (chain!==sepoliaId || preview?.plan.jar===jar) ? preview : undefined;
+    (chain===baseTestId || preview?.plan.jar===jar) ? preview : undefined;
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
   const [paused,setPaused] = useState(false);
@@ -38,7 +39,7 @@ export function useSwapRun(owner:Address,onTreasuryChanged:()=>void,chain:Record
     const controller = new AbortController();
     request(undefined,controller.signal).then(result=>{
       setEnabled(result.enabled);
-      setEthereumEnabled(result.ethereumEnabled);
+      setSourceEnabled({[sepoliaId]:result.ethereumEnabled,[arcTestId]:result.arcEnabled});
       setInputAsset(result.inputAsset);
       setRun(result.run);
       setHistory(result.history ?? []);
@@ -51,7 +52,9 @@ export function useSwapRun(owner:Address,onTreasuryChanged:()=>void,chain:Record
   },[request]);
 
   useEffect(()=>{
-    if (!active || (run?.plan.chain===sepoliaId ? !ethereumEnabled : !enabled) || paused || busy || !run) return;
+    if (!active || paused || busy || !run) return;
+    const chain = run.plan.chain ?? baseTestId;
+    if (chain===baseTestId ? !enabled : !sourceEnabled[chain]) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async ()=>{
       try {
@@ -66,14 +69,14 @@ export function useSwapRun(owner:Address,onTreasuryChanged:()=>void,chain:Record
       }
     },run.state === "waiting" ? 8000 : 1800);
     return ()=>{ clearTimeout(timer); controller.abort(); };
-  },[active,busy,enabled,ethereumEnabled,onTreasuryChanged,paused,request,run]);
+  },[active,busy,enabled,sourceEnabled,onTreasuryChanged,paused,request,run]);
 
   async function submit(action:"preview" | "start" | "stop") {
     setBusy(true);
     setError("");
     try {
       const result = await request({action,id:run?.id,reviewed:review?.reviewed,
-        chain:action==="stop" ? run?.plan.chain : chain,jar:action!=="stop" && chain===sepoliaId ? jar : undefined});
+        chain:action==="stop" ? run?.plan.chain : chain,jar:action!=="stop" && chain!==baseTestId ? jar : undefined});
       if (result.busy) setError("A transaction check is running. Try again in a moment.");
       if (action === "preview") setReview(result);
       if (result.run) setRun(result.run);
@@ -87,34 +90,42 @@ export function useSwapRun(owner:Address,onTreasuryChanged:()=>void,chain:Record
   }
 
   function resume() { setError(""); setPaused(false); }
-  return {active,busy,enabled:chain===sepoliaId ? ethereumEnabled : enabled,error,history,
-    inputAsset:chain===sepoliaId ? "jxUSD" : inputAsset,paused,review,run,submit,resume,chain,jar};
+  return {active,busy,enabled:chain===baseTestId ? enabled : sourceEnabled[chain],error,history,
+    inputAsset:chain===arcTestId ? "test USDC" : chain===sepoliaId ? "jxUSD" : inputAsset,paused,review,run,submit,resume,chain,jar};
 }
 
+const sourceRoute = (chain:RecordingChain|undefined):SourceJarRoute|undefined =>
+  chain===arcTestId ? "arc-base" : chain===sepoliaId ? "ethereum-base" : undefined;
+
 export function SwapRunPanel({controller,networkPicker,onReviewJar}: {
-  controller:ReturnType<typeof useSwapRun>;networkPicker?:React.ReactNode;onReviewJar:(jar:Address)=>void;
+  controller:ReturnType<typeof useSwapRun>;networkPicker?:React.ReactNode;onReviewJar:(route:SourceJarRoute,jar:Address)=>void;
 }) {
   const {active,busy,enabled,error,history,inputAsset,paused,review,run,submit,resume,chain,jar} = controller;
-  const ethereum = chain===sepoliaId;
+  const route = sourceRoute(chain);
+  const network = deliveryRoutes[route ?? "base-ethereum"].sourceName;
+  const gasAsset = chain===arcTestId ? "test USDC" : "test ETH";
+  const expectedFees = review ? BigInt(review.plan.fee)*BigInt(recordingSwapCount) : 0n;
+  const bridgeFee = review && "bridgeFee" in review.plan && review.plan.bridgeFee ? BigInt(review.plan.bridgeFee) : null;
   const id = useId();
   return <aside className="desk-swap-run" aria-labelledby={id}>
     <h2 id={id}>Project swap run</h2>
     {networkPicker}
-    <p>{ethereum ? "Ethereum Sepolia" : "Base Sepolia"} · Project-funded {enabled ? inputAsset+" trades" : "testnet swaps"}</p>
-    {enabled && <p>Each trade pays Circle test USDC into your {ethereum ? "selected Ethereum jar" : "Base fee jar"}.</p>}
-    {!enabled && <p>{ethereum ? "The Ethereum project trader and pools need to be configured." : "The recording trader, basket buyer, and pools need to be configured for this treasury."}</p>}
-    {enabled && !active && <button disabled={busy || (ethereum && !jar)} onClick={()=>void submit("preview")}>
+    <p>{network} · Project-funded {enabled ? inputAsset+" trades" : "testnet swaps"}</p>
+    {enabled && <p>Each trade pays Circle test USDC into your {route ? "selected fee jar" : "Base fee jar"}.</p>}
+    {!enabled && <p>{route ? `Configure the ${network} project trader to enable batches.` : "Configure the project trader, basket buyer, and pools to enable batches."}</p>}
+    {enabled && !active && <button disabled={busy || Boolean(route && !jar)} onClick={()=>void submit("preview")}>
       {busy ? "Checking…" : run ? "Review next 10 swaps" : "Review 10 swaps"}
     </button>}
-    {enabled && !active && !ethereum && <p><a className="treasury-link" href="#basket-sale">Review basket sale price</a></p>}
+    {enabled && !active && !route && <p><a className="treasury-link" href="#basket-sale">Review basket sale price</a></p>}
     {review && !active && <div className="desk-swap-run-review">
       <p>{review.plan.pools.map(pool=>pool.symbol).join(" and ")} · 10 × {review.plan.inputToken
         ? formatUnits(BigInt(review.plan.amount),6) + " jxUSD" : usdc(review.plan.amount)}</p>
       <p>Minimum per trade {review.plan.pools.map((pool,index)=>
         formatUnits(BigInt(review.plan.minimum[index]),6)+" "+pool.symbol).join(" or ")}</p>
-      <p>Expected fees {usdc(String(BigInt(review.plan.fee)*BigInt(recordingSwapCount)))}</p>
-      {review.plan.chain === sepoliaId ? <p>{review.plan.bridgeFee
-        ? <>Current maximum Circle fee {usdc(review.plan.bridgeFee)} for the batch proceeds. Refresh the delivery quote before signing.</>
+      <p>Expected fees {usdc(String(expectedFees))}</p>
+      {!("buyer" in review.plan) ? <p>{bridgeFee!==null
+        ? <>Current maximum Circle fee {usdc(String(bridgeFee))}.
+          {" "}{bridgeFee*100n>expectedFees*2n ? "This exceeds the 2% default delivery limit for this batch alone." : "Refresh the quote before signing."}</>
         : "Circle’s quote is unavailable. You can collect the fees and review delivery later."}</p>
         : review.plan.settlementIssue ? <p role="status">{review.plan.settlementIssue} Fees can still be collected.</p> : <>
         <p>Basket buyer pays {usdc(review.plan.price)}. Vault receives {usdc(review.plan.payout)} after a verified sale.</p>
@@ -126,10 +137,10 @@ export function SwapRunPanel({controller,networkPicker,onReviewJar}: {
           {formatUnits(BigInt(approval.amount),6)} {approval.label} · {approval.kind === "permit" ? "Uniswap Router for two hours" : "Permit2 token allowance"}
         </li>)}</ul>
       </div>}
-      <p>Estimated trader gas {formatEther(BigInt(review.plan.estimatedGas))} test ETH.
-        {" "}Maximum {formatEther(BigInt(review.plan.gasCap))} test ETH.</p>
+      <p>Estimated trader gas {formatEther(BigInt(review.plan.estimatedGas))} {gasAsset}.
+        {" "}Maximum {formatEther(BigInt(review.plan.gasCap))} {gasAsset}.</p>
       <button disabled={busy} onClick={()=>void submit("start")}>
-        {review.plan.chain===sepoliaId || review.plan.settlementIssue ? "Run 10 swaps and collect fees" : "Run 10 swaps and settle"}
+        {!("buyer" in review.plan) || review.plan.settlementIssue ? "Run 10 swaps and collect fees" : "Run 10 swaps and settle"}
       </button>
     </div>}
     {run && <div className="desk-swap-run-activity">
@@ -151,12 +162,13 @@ export function SwapRunPanel({controller,networkPicker,onReviewJar}: {
 
 function runSummary(run:SwapRunView) {
   const fees = run.trades.reduce((sum,trade)=>sum+BigInt(trade.fee),0n);
-  return `${run.plan.chain===sepoliaId ? "Ethereum" : "Base"} · ${run.trades.length}/${recordingSwapCount} confirmed · ${usdc(String(fees))} collected · ${run.state}`;
+  const {sourceName} = deliveryRoutes[sourceRoute(run.plan.chain) ?? "base-ethereum"];
+  return `${sourceName} · ${run.trades.length}/${recordingSwapCount} confirmed · ${usdc(String(fees))} collected · ${run.state}`;
 }
 
-function RunReceipts({run,onReviewJar}: {run:SwapRunView;onReviewJar:(jar:Address)=>void}) {
-  const ethereum = run.plan.chain===sepoliaId;
-  const explorer = ethereum ? deliveryRoutes["ethereum-base"].sourceExplorer : deliveryRoutes["base-ethereum"].sourceExplorer;
+function RunReceipts({run,onReviewJar}: {run:SwapRunView;onReviewJar:(route:SourceJarRoute,jar:Address)=>void}) {
+  const route = sourceRoute(run.plan.chain);
+  const {sourceExplorer:explorer,sourceName} = deliveryRoutes[route ?? "base-ethereum"];
   const approvals = run.approvals ?? [], approvalCount = run.plan.allowances?.length ?? 0;
   return <>
       {approvalCount > 0 && <p>Allowances {approvals.length}/{approvalCount} confirmed
@@ -165,8 +177,8 @@ function RunReceipts({run,onReviewJar}: {run:SwapRunView;onReviewJar:(jar:Addres
         </a>)}
       </p>}
       {run.reason && <p>{run.reason}</p>}
-      {ethereum && run.trades.length > 0 && <p><a className="treasury-link" href="#ethereum-to-base" onClick={()=>onReviewJar(run.plan.jar)}>
-        Review Ethereum jar delivery
+      {route && run.trades.length > 0 && <p><a className="treasury-link" href={route==="arc-base" ? "#arc-to-base" : "#ethereum-to-base"} onClick={()=>onReviewJar(route,run.plan.jar)}>
+        Review {sourceName} jar delivery
       </a></p>}
       <ol aria-label="Recording swap receipts">
         {run.pendingHash && <li><a href={explorer+run.pendingHash} target="_blank" rel="noreferrer">Submitted {run.pendingApproval ? "allowance" : "swap"} ↗</a></li>}

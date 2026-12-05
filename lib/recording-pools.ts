@@ -2,11 +2,30 @@ import {
   encodeAbiParameters, encodeFunctionData, encodePacked, erc20Abi, isAddressEqual, parseAbi, parseEventLogs,
   type Address, type TransactionReceipt,
 } from "viem";
-import { appFeeBps, poolSwapEvent, swapQuoter, swapRouter, swapVenues } from "./swap-types";
+import { appFeeBps, buildSwap, poolSwapEvent, swapQuoter, swapRouter, swapVenues } from "./swap-types";
 import { baseTestId, testUsdc } from "./treasury-types";
 import { sepoliaId, sepoliaUsdc } from "./delivery-types";
 import type { networkClient } from "./networks";
-import type { RecordingChain, RecordingPool } from "./swap-run-types";
+import type { RecordingPool, V3RecordingChain } from "./swap-run-types";
+import {arcUsdcScale,arcVenue} from "./arc-swap";
+import {swapCredits} from "./swap-chain";
+
+export const arcRecordingPool = {address:arcVenue.poolManager,token:arcVenue.outputToken,symbol:arcVenue.outputSymbol} as const;
+
+export function arcRecordingCall(trader:Address,jar:Address,amount:bigint,minimum:bigint,deadline:bigint) {
+  const value = amount*arcUsdcScale;
+  return {to:arcVenue.router,value,data:buildSwap(trader,jar,arcVenue.outputToken,value,minimum,deadline,arcVenue)};
+}
+
+export function arcRecordingCredit(receipt:Pick<TransactionReceipt,"status"|"to"|"from"|"logs"|"transactionHash"|"blockNumber">,
+  trader:Address,jar:Address,amount:bigint,minimum:bigint) {
+  if (receipt.status !== "success" || !receipt.to || !isAddressEqual(receipt.to,arcVenue.router) ||
+      !isAddressEqual(receipt.from,trader)) return null;
+  const credit = swapCredits(receipt.logs,{collector:trader,jar},arcVenue);
+  if (!credit || BigInt(credit.input)!==amount*arcUsdcScale || BigInt(credit.output)<minimum) return null;
+  return {hash:receipt.transactionHash,block:String(receipt.blockNumber),fee:String(BigInt(credit.fee)/arcUsdcScale),
+    output:credit.output,symbol:arcVenue.outputSymbol};
+}
 
 export const recordingFactory = "0x4752ba5DBc23f44D87826276BF6Fd6b1C372aD24";
 export const positionManager = "0x27F971cb582BF9E50F397e4d29a5C7A34f11faA2";
@@ -31,7 +50,7 @@ const routerAbi = parseAbi(["function execute(bytes commands,bytes[] inputs,uint
 export const recordingFee = (amount: bigint) => amount * appFeeBps / 10_000n;
 
 export async function quoteRecordingSwap(client: ReturnType<typeof networkClient>, pool: RecordingPool, net: bigint, blockNumber: bigint,
-  inputToken?:Address,chain:RecordingChain=baseTestId) {
+  inputToken?:Address,chain:V3RecordingChain=baseTestId) {
   const network = recordingNetworks[chain];
   const {result} = await client.simulateContract({address:network.quoter,abi:quoteAbi,functionName:"quoteExactInputSingle",
     args:[{tokenIn:inputToken ?? network.usdc,tokenOut:pool.token,amountIn:net,fee:recordingPoolFee,sqrtPriceLimitX96:0n}],blockNumber});
@@ -39,7 +58,7 @@ export async function quoteRecordingSwap(client: ReturnType<typeof networkClient
 }
 
 export function recordingSwap(trader: Address, jar: Address, pool: RecordingPool, gross: bigint, minimum: bigint, deadline: bigint,
-  selectedInput?:Address,chain:RecordingChain=baseTestId) {
+  selectedInput?:Address,chain:V3RecordingChain=baseTestId) {
   const {usdc,router} = recordingNetworks[chain];
   const inputToken = selectedInput ?? usdc;
   const fee = recordingFee(gross);
@@ -57,7 +76,7 @@ export function recordingSwap(trader: Address, jar: Address, pool: RecordingPool
 }
 
 export function recordingCredit(receipt: TransactionReceipt, trader: Address, jar: Address, pool: RecordingPool, gross: bigint, minimum: bigint,
-  selectedInput?:Address,chain:RecordingChain=baseTestId) {
+  selectedInput?:Address,chain:V3RecordingChain=baseTestId) {
   const {usdc,router} = recordingNetworks[chain];
   const inputToken = selectedInput ?? usdc;
   if (receipt.status !== "success" || !isAddressEqual(receipt.from,trader) || !receipt.to || !isAddressEqual(receipt.to,router)) return null;

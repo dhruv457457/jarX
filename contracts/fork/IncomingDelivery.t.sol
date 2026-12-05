@@ -3,7 +3,7 @@ pragma solidity 0.8.29;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {TreasuryDeliveryPermission, ICircleDeliveryMessenger} from "../src/TreasuryDeliveryPermission.sol";
-import {EthereumFeeJar, EthereumFeeJarFactory} from "../src/EthereumFeeJarFactory.sol";
+import {EthereumFeeJar, EthereumFeeJarFactory, SourceFeeJar} from "../src/EthereumFeeJarFactory.sol";
 
 interface IncomingForkVm {
     struct Log { bytes32[] topics; bytes data; address emitter; }
@@ -37,7 +37,7 @@ contract IncomingDeliveryForkTest {
         require(usdc.mint(jar, 6_000_000));
 
         uint48 deadline = uint48(block.timestamp + 5 minutes);
-        (bool accepted,) = jar.call(abi.encodeCall(EthereumFeeJar.deliver, (5_000_000, 90_000, deadline)));
+        (bool accepted,) = jar.call(abi.encodeCall(SourceFeeJar.deliver, (5_000_000, 90_000, deadline)));
         require(!accepted && usdc.balanceOf(jar) == 6_000_000);
 
         vm.recordLogs();

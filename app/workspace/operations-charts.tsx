@@ -54,7 +54,7 @@ export function OperationsCharts({ operations, network, onNetwork, projectRuns }
     {network === 0 ? <BasketComposition snapshot={operations.snapshot} /> :
       <section className="treasury-panel composition">
         <h3>{networkNames[network]} balances</h3>
-        <p>{network === 1 ? "Convert wallet WETH before delivering USDC." : "Wallet USDC can be delivered directly to Base."}</p>
+        <p>{network === 1 ? "Convert wallet WETH before delivering USDC." : "Deliver USDC from an Arc jar or your wallet to Base."}</p>
         <dl className="treasury-facts">
           {balance?.assets?.map(asset => <div key={asset.symbol}><dt><TokenMark symbol={asset.symbol} size={22} /> {asset.symbol}</dt>
             <dd>{formatUnits(BigInt(asset.amount),asset.decimals)}</dd></div>) ?? <div><dt>Balance</dt><dd>Unavailable</dd></div>}

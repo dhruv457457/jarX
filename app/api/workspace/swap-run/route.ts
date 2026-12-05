@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import {getAddress,isAddress} from "viem";
+import {arcTestId} from "../../../../lib/arc-swap";
 import { requestOrigin, sessionOwner } from "../../../../lib/session-request";
 import { changeSwapRun, planKey, planSwapRun, recordingConfig, visibleSwapRun } from "../../../../lib/swap-run";
 import { SetupNotice } from "../../../../lib/treasury-chain";
@@ -22,7 +23,8 @@ export async function GET(request: NextRequest) {
   try {
     const config = recordingConfig(owner);
     const [run,history] = await Promise.all([readSwapRun(owner),recentSwapRuns(owner)]);
-    return json({enabled:Boolean(config),ethereumEnabled:Boolean(recordingConfig(owner,sepoliaId)),inputAsset:config?.input === testUsdc ? "test USDC" : "jxUSD",
+    return json({enabled:Boolean(config),ethereumEnabled:Boolean(recordingConfig(owner,sepoliaId)),arcEnabled:Boolean(recordingConfig(owner,arcTestId)),
+      inputAsset:config && "input" in config && config.input === testUsdc ? "test USDC" : "jxUSD",
       run:visibleSwapRun(run),history:history.map(visibleSwapRun)});
   } catch {
     return json({error:"JarX couldn’t load the swap run."},503);
@@ -36,7 +38,7 @@ export async function POST(request: NextRequest) {
   const {action,id,reviewed,chain=baseTestId,jar} = (await request.json().catch(()=>null)) ?? {};
   if (!["preview","start","advance","stop"].includes(action)) return json({error:"Choose a swap run action."},400);
   if ((action === "advance" || action === "stop") && typeof id !== "string") return json({error:"Choose your current run."},400);
-  if (chain!==baseTestId && chain!==sepoliaId) return json({error:"Choose a supported recording network."},400);
+  if (chain!==baseTestId && chain!==sepoliaId && chain!==arcTestId) return json({error:"Choose a supported recording network."},400);
   if (jar!==undefined && (typeof jar!=="string" || !isAddress(jar,{strict:false}))) return json({error:"Choose a valid fee jar."},400);
   try {
     const config = recordingConfig(owner,chain);

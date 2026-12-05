@@ -6,8 +6,8 @@ import {networkClient} from "../../../../lib/networks";
 import {requestOrigin,sessionOwner} from "../../../../lib/session-request";
 import {SetupNotice} from "../../../../lib/treasury-chain";
 import {arcWalletRpcUnavailable} from "../../../../lib/arc-relayer";
-import {verifiedEthereumJar} from "../../../../lib/ethereum-jar";
-import {burnEthereumJar} from "../../../../lib/ethereum-jar-types";
+import {verifiedSourceJar} from "../../../../lib/source-jar";
+import {burnSourceJar} from "../../../../lib/source-jar-types";
 import {runTreasuryCheck} from "../../../../lib/treasury-agent";
 import {availableConversion,deliveryHistory,workspaceState} from "../../../../lib/workspace-store";
 
@@ -41,9 +41,9 @@ export async function POST(request:NextRequest) {
   const body = await request.json().catch(()=>null);
   const conversionHash:Hex|undefined = body?.conversionHash;
   const sourceJar = body?.sourceJar;
-  if (sourceJar !== undefined && (route !== "ethereum-base" || typeof sourceJar !== "string" ||
+  if (sourceJar !== undefined && (!intoVault || typeof sourceJar !== "string" ||
       !isAddress(sourceJar,{strict:false}) || conversionHash)) {
-    return json({error:"Choose a verified Ethereum fee jar."},400);
+    return json({error:"Choose a verified source fee jar."},400);
   }
   if (conversionHash !== undefined && (route !== "ethereum-base" || typeof conversionHash !== "string" || !isHash(conversionHash))) {
     return json({error:"Choose a verified Ethereum conversion receipt."},400);
@@ -83,7 +83,7 @@ export async function POST(request:NextRequest) {
     const recipient = getAddress(body.recipient);
     const amount = BigInt(body.amount);
     const jar = sourceJar ? getAddress(sourceJar.toLowerCase()) : undefined;
-    if (jar && (!await verifiedEthereumJar(owner,job.proof.vault,jar) || body.action === "approve")) {
+    if (jar && (route === "base-ethereum" || !await verifiedSourceJar(owner,job.proof.vault,jar,route) || body.action === "approve")) {
       return json({error:"Choose a fee jar owned by this wallet and linked to your Base vault."},409);
     }
     if (conversionHash && (await availableConversion(owner,conversionHash))?.received !== body.amount) {
@@ -107,7 +107,9 @@ export async function POST(request:NextRequest) {
     if (body.action === "quote") {
       if (!arc || BigInt(quote.balance)<amount || BigInt(quote.maxFee)*10_000n>amount*BigInt(feeLimitBps)) return json(quote);
       const next = BigInt(quote.allowance)<amount ? "approve" : "burn";
-      const walletBlocked = await arcWalletRpcUnavailable(owner,deliveryCall(next,recipient,amount,BigInt(quote.maxFee),route));
+      const call = jar ? burnSourceJar(jar,amount,BigInt(quote.maxFee),Math.floor(quote.expiresAt/1000))
+        : deliveryCall(next,recipient,amount,BigInt(quote.maxFee),route);
+      const walletBlocked = await arcWalletRpcUnavailable(owner,call);
       return json({...quote,walletBlocked});
     }
     if (BigInt(quote.balance) < amount) return json({error:`Your ${config.sourceName} ${jar ? "jar" : "wallet"} has insufficient test USDC.`},409);
@@ -121,7 +123,7 @@ export async function POST(request:NextRequest) {
     if (jar && (!Number.isSafeInteger(body.deadline) || body.deadline<=Date.now()/1000 || body.deadline>quote.expiresAt/1000)) {
       return json({error:"Refresh the jar delivery quote before signing."},409);
     }
-    const call = jar ? burnEthereumJar(jar,amount,BigInt(body.maxFee),body.deadline)
+    const call = jar ? burnSourceJar(jar,amount,BigInt(body.maxFee),body.deadline)
       : deliveryCall(body.action,recipient,amount,BigInt(body.maxFee),route);
     await networkClient(config.sourceChain).call({...call,account:owner});
     if (arc && await arcWalletRpcUnavailable(owner,call)) {

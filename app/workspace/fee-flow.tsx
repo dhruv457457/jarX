@@ -14,7 +14,7 @@ import { NetworkMark, networkNames, TokenMark, tokenArtwork } from "./workspace-
 const routes = [
   { holding: "Fee jar", action: "Basket sale", detail: "A buyer pays USDC for supported assets from the Base jar. The payout vault receives the sale proceeds.", href: "#jar-settlement", icon: ShoppingBasket },
   { holding: "Wallet / jar", action: "Deliver USDC", detail: "Convert WETH held in your Ethereum wallet to USDC. Then deliver it to the Base payout vault.", href: routeAnchors["ethereum-base"], icon: GitBranch },
-  { holding: "Wallet", action: "USDC bridge", detail: "Deliver USDC held in your Arc wallet to the Base payout vault.", href: routeAnchors["arc-base"], icon: GitBranch },
+  { holding: "Wallet / jar", action: "USDC bridge", detail: "Deliver USDC from an Arc fee jar or your Arc wallet to the Base payout vault.", href: routeAnchors["arc-base"], icon: GitBranch },
 ];
 
 type FeeEvent = { key: string; description: string; symbol: string; href: string; index: number; segment: "collect" | "credit"; time?: number };
@@ -32,7 +32,8 @@ function eventsFor(data: Dashboard | null, owner: Address, projectRuns: SwapRunV
     }];
   });
   const projectEvents: FeeEvent[] = projectRuns.flatMap(projectRun=>{
-    const index = projectRun.plan.chain === swapVenues[1].chain ? 1 : 0;
+    const index = swapVenues.findIndex(venue=>venue.chain===(projectRun.plan.chain ?? swapVenues[0].chain));
+    if (index < 0) return [];
     return [...projectRun.trades].reverse().map(trade=>({
       key:trade.hash,time:trade.time,
       description:`${formatUnits(BigInt(trade.fee),6)} USDC → ${networkNames[index]} fee jar · ${trade.symbol} project swap`,

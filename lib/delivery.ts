@@ -9,8 +9,8 @@ import {
 import {networkClient} from "./networks";
 import {permissionDeployment} from "./delivery-permission";
 import {deliveryPermissionAbi} from "./delivery-permission-types";
-import {verifiedEthereumJar} from "./ethereum-jar";
-import {ethereumJarAbi} from "./ethereum-jar-types";
+import {verifiedSourceJar} from "./source-jar";
+import {sourceJarAbi} from "./source-jar-types";
 import {SetupNotice} from "./treasury-chain";
 import {availableConversion,deliveryHistory,linkDeliveryConversion,recordDelivery} from "./workspace-store";
 
@@ -151,14 +151,14 @@ export async function inspectDelivery(owner:Address,sourceHash:Hex,destinationHa
       }
     }
   }
-  if (!source && route === "ethereum-base" && expectedRecipient) {
-    const events = parseEventLogs({abi:ethereumJarAbi,eventName:"JarDelivery",logs:sourceReceipt.logs,strict:true})
+  if (!source && route !== "base-ethereum" && expectedRecipient) {
+    const events = parseEventLogs({abi:sourceJarAbi,eventName:"JarDelivery",logs:sourceReceipt.logs,strict:true})
       .filter(event=>isAddressEqual(event.args.owner,owner) && isAddressEqual(event.args.vault,expectedRecipient));
     if (events.length===1) {
       const event = events[0];
       const evidence = deliverySource(sourceReceipt.logs,event.address,route);
       if (evidence && evidence.amount===String(event.args.amount) && evidence.maxFee===String(event.args.maxFee) &&
-          isAddressEqual(evidence.recipient,expectedRecipient) && await verifiedEthereumJar(owner,expectedRecipient,event.address)) {
+          isAddressEqual(evidence.recipient,expectedRecipient) && await verifiedSourceJar(owner,expectedRecipient,event.address,route)) {
         source = evidence;
       }
     }
