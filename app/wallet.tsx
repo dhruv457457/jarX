@@ -4,12 +4,17 @@ import Link from "next/link";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { OWSProxyCore } from "@1shotapi/ows-provider/evm";
 import { getAddress, isAddress, toHex, type Address, type Hex } from "viem";
+import { arcTestnet, baseSepolia, sepolia } from "viem/chains";
 
 const preference = "jarx.connectOnReturn";
 const walletUrl = "https://wallet.1shotapi.com/";
 type Status = "idle" | "restoring" | "connecting" | "signing" | "ready";
 type WalletStage = "browser check" | "loading 1Shot" | "eth_requestAccounts" | "wallet network" | "personal_sign" | "JarX challenge" | "JarX verification";
 type WalletEvent = { name: string; id?: string; errorName?: string; certificateError?: boolean; missingPrf?: boolean };
+type TreasuryChain = 84532 | 11155111 | 5042002;
+const treasuryNetworks = {
+  84532:baseSepolia,11155111:{...sepolia,name:"Ethereum Sepolia"},5042002:arcTestnet,
+} as const;
 type WalletState = {
   status: Status;
   address: Address | null;
@@ -18,7 +23,8 @@ type WalletState = {
   connect: (trigger: HTMLButtonElement) => void;
   disconnect: () => void;
   showWallet: () => void;
-  sendTreasuryTransaction: (owner: Address, to: Address, data: Hex, value?: bigint, chain?: 84532 | 11155111 | 5042002) => Promise<Hex>;
+  openTreasuryNetwork: (owner: Address, chain: TreasuryChain) => Promise<void>;
+  sendTreasuryTransaction: (owner: Address, to: Address, data: Hex, value?: bigint, chain?: TreasuryChain) => Promise<Hex>;
 };
 const Wallet = createContext<WalletState | null>(null);
 
@@ -33,24 +39,34 @@ function firstAddress(accounts: unknown): Address | null {
   return typeof first === "string" && isAddress(first) ? getAddress(first) : null;
 }
 
-async function selectNetwork(wallet: OWSProxyCore, chain = 84532) {
-  if (BigInt(await wallet.ethereum.request({ method: "eth_chainId" })) === BigInt(chain)) return;
+function rpcCode(error: unknown) {
+  return error && typeof error === "object" && "code" in error ? Number(error.code) : undefined;
+}
+
+async function selectNetwork(wallet: OWSProxyCore, chain: TreasuryChain = 84532) {
   const { EVMChainId } = await import("@1shotapi/ows-types");
   const chainId = EVMChainId(toHex(chain));
+  const network = treasuryNetworks[chain];
+  const matches = async () => BigInt(await wallet.ethereum.request({method:"eth_chainId"})) === BigInt(chain);
+  const switchChain = () => wallet.ethereum.request({method:"wallet_switchEthereumChain",params:[{chainId}]});
   try {
-    await wallet.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
-  } catch (error) {
-    if (chain !== 5042002 || !error || typeof error !== "object" || !("code" in error) || error.code !== 4902) throw error;
-    await wallet.ethereum.request({method:"wallet_addEthereumChain",params:[{
-      chainId,chainName:"Arc Testnet",nativeCurrency:{name:"Test USDC",symbol:"USDC",decimals:18},
-      rpcUrls:["https://rpc.testnet.arc.io"],blockExplorerUrls:["https://testnet.arcscan.app"],
-    }]});
-    if (BigInt(await wallet.ethereum.request({ method: "eth_chainId" })) !== BigInt(chain)) {
-      await wallet.ethereum.request({ method:"wallet_switchEthereumChain",params:[{chainId}]});
+    if (await matches()) return chainId;
+    try { await switchChain(); }
+    catch (error) {
+      if (rpcCode(error) !== 4902) throw error;
+      await wallet.ethereum.request({method:"wallet_addEthereumChain",params:[{
+        chainId,chainName:network.name,nativeCurrency:network.nativeCurrency,
+        rpcUrls:network.rpcUrls.default.http,blockExplorerUrls:[network.blockExplorers.default.url],
+      }]});
+      if (!await matches()) await switchChain();
     }
-  }
-  if (BigInt(await wallet.ethereum.request({ method: "eth_chainId" })) !== BigInt(chain)) {
-    throw new Error("1Shot did not select the requested test network.");
+    if (!await matches()) throw new Error("Wallet chain mismatch.");
+    return chainId;
+  } catch (error) {
+    const code = rpcCode(error);
+    const message = code === 4001 ? `Network switch to ${network.name} was cancelled.`
+      : `1Shot couldn’t select ${network.name}. Check the wallet’s network list and try again.`;
+    throw Object.assign(new Error(message,{cause:error}),{code});
   }
 }
 
@@ -385,6 +401,24 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     status, address, message, errorInDialog: Boolean(diagnostic),
     connect: startConnection,
     disconnect: () => reset(),
+    async openTreasuryNetwork(expectedOwner,chain) {
+      const wallet = proxy.current;
+      if (!wallet || activeAccount.current !== expectedOwner || status !== "ready") {
+        throw new Error("Reconnect your 1Shot wallet to open this network.");
+      }
+      if (transactionPending.current) throw new Error("A wallet request is already open.");
+      const id = generation.current;
+      transactionPending.current = true;
+      try {
+        dialog.current?.showModal();
+        await selectNetwork(wallet,chain);
+      } catch (error) {
+        if (id === generation.current) dialog.current?.close();
+        throw error;
+      } finally {
+        transactionPending.current = false;
+      }
+    },
     async sendTreasuryTransaction(expectedOwner, to, data, value = 0n, chain = 84532) {
       const wallet = proxy.current;
       const owner = activeAccount.current;
@@ -394,10 +428,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       if (transactionPending.current) throw new Error("A wallet request is already open.");
       const id = generation.current;
       transactionPending.current = true;
-      dialog.current?.showModal();
       try {
+        dialog.current?.showModal();
         const { EVMAccountAddressSchema, HexString } = await import("@1shotapi/ows-types");
-        await selectNetwork(wallet,chain);
+        const chainId = await selectNetwork(wallet,chain);
         let accounts = await wallet.ethereum.request({ method: "eth_accounts" });
         if (!accounts.length && id === generation.current) {
           accounts = await wallet.ethereum.request({ method: "eth_requestAccounts" });
@@ -409,7 +443,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
           throw new Error("The wallet network changed. Review the transaction again.");
         }
         const hash = await wallet.ethereum.request({ method: "eth_sendTransaction", params: [{
-          from: accounts[0], to: EVMAccountAddressSchema.parse(to), data: HexString(data),
+          from: accounts[0], to: EVMAccountAddressSchema.parse(to), data: HexString(data), chainId,
           ...(value > 0n ? { value: HexString(toHex(value)) } : {}),
         }] });
         if (typeof hash !== "string" || !/^0x[\da-f]{64}$/i.test(hash)) throw new Error("The wallet returned no transaction hash. Check its activity before retrying.");

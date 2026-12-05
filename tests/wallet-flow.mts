@@ -72,14 +72,42 @@ try {
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: url });
   let account=privateKeyToAccount(generatePrivateKey());
   const challenges: string[]=[];
-  let connects=0, failOnce=true, selectedChain="0x13b2";
+  let connects=0, failOnce=true, selectedChain="0x13b2", arcAdded=false, fundedArc=false, blockArcSwitch=false;
+  const arcCalls: string[] = [];
   await ctx.exposeBinding("fixtureWalletRequest",async({frame},method:string,params:unknown[])=>{
     assert.equal(new URL(frame.url()).hostname,"wallet.1shotapi.com");
     if(method==="eth_requestAccounts"){connects++;return [account.address]}
     if(method==="eth_accounts") return [account.address];
     if(method==="eth_chainId") return selectedChain;
-    if(method==="wallet_switchEthereumChain") {selectedChain=(params[0] as {chainId:string}).chainId;return null;}
-    if(method==="eth_sendTransaction" && evm) return evm.submit(params[0] as Parameters<typeof evm.submit>[0],account);
+    if(method==="wallet_switchEthereumChain") {
+      const {chainId}=params[0] as {chainId:string};
+      if (chainId === "0x4cef52") {
+        arcCalls.push("switch");
+        if (!arcAdded) return {rpcError:{code:4902,message:"Unknown chain"}};
+        if (blockArcSwitch) return null;
+      }
+      selectedChain=chainId;
+      return null;
+    }
+    if(method==="wallet_addEthereumChain") {
+      const chain=params[0] as {chainId:string;nativeCurrency:{symbol:string}};
+      assert.equal(chain.chainId,"0x4cef52");
+      assert.equal(chain.nativeCurrency.symbol,"USDC");
+      arcCalls.push("add");
+      arcAdded=true;
+      return null;
+    }
+    if(method==="eth_sendTransaction" && evm) {
+      const transaction=params[0] as Parameters<typeof evm.submit>[0] & {chainId:string};
+      if (transaction.chainId === "0x4cef52") {
+        assert.equal(selectedChain,transaction.chainId);
+        arcCalls.push("send");
+        return "0x"+"a".repeat(64);
+      }
+      assert.equal(transaction.chainId,"0x14a34");
+      assert.equal(selectedChain,transaction.chainId);
+      return evm.submit(transaction,account);
+    }
     if(method==="personal_sign"){
       assert.equal(selectedChain,"0x14a34");
       challenges.push(String(params[0]));
@@ -100,12 +128,22 @@ try {
       if(m.postmate!=="call" || !m.data) return;
       const q=typeof m.data==="string"?JSON.parse(m.data):m.data;
       let envelope;
-      try {envelope={callId:q.callId,success:true,result:await window.fixtureWalletRequest(q.method,q.params)};}
+      try {
+        const result=await window.fixtureWalletRequest(q.method,q.params);
+        envelope=result?.rpcError ? {callId:q.callId,success:false,error:result.rpcError} : {callId:q.callId,success:true,result};
+      }
       catch(e){envelope={callId:q.callId,success:false,error:{code:-32603,message:"NotAllowedError: authenticator did not complete"}};}
       send({postmate:"emit",value:{name:"ows:rpcCallback",data:JSON.stringify(envelope)}});
     });
     </script>`}));
   const page=await ctx.newPage();
+  await page.route("**/api/workspace/swaps",async route=>{
+    const body=route.request().method()==="POST" ? route.request().postDataJSON() : null;
+    if (body?.chain !== 5042002) return route.continue();
+    if (body.action === "verify") return route.fulfill({json:{status:"pending"}});
+    await route.fulfill({json:{minimum:"100",output:"105",fee:"20000000000000",deadline:Math.floor(Date.now()/1000)+300,
+      block:"100",funded:fundedArc,balance:fundedArc?"2":"0",recipient:account.address}});
+  });
   await page.route("**/api/market?asset=*",async route=>{
     const asset = new URL(route.request().url()).searchParams.get("asset");
     const end = Math.floor(Date.now()/86_400_000)-1;
@@ -192,6 +230,28 @@ try {
   await expect(cards.nth(1)).toContainText("Ethereum Sepolia");
   await expect(cards.nth(2)).toContainText("Arc Testnet");
   await expect(cards.nth(2)).toContainText("EURC");
+  const arcCard = cards.nth(2);
+  await expect(arcCard.getByRole("combobox")).toHaveCount(0);
+  await arcCard.getByRole("button",{name:"Get swap quote"}).click();
+  const openArc = arcCard.getByRole("button",{name:"Open Arc Testnet in 1Shot"});
+  await expect(openArc).toBeVisible();
+  assert.equal(arcCalls.length,0);
+  await openArc.click();
+  await expect.poll(()=>arcCalls).toEqual(["switch","add","switch"]);
+  await page.getByRole("button",{name:"Close wallet"}).click();
+  assert.equal(selectedChain,"0x4cef52");
+  fundedArc=true;
+  await arcCard.getByRole("button",{name:"Refresh quote"}).click();
+  const reviewArc = arcCard.getByRole("button",{name:"Review on Arc Testnet in 1Shot"});
+  selectedChain="0x14a34";
+  blockArcSwitch=true;
+  await reviewArc.click();
+  await expect(arcCard.getByRole("alert")).toContainText("1Shot couldn’t select Arc Testnet");
+  assert.ok(!arcCalls.includes("send"));
+  blockArcSwitch=false;
+  await reviewArc.click();
+  await expect.poll(()=>arcCalls.at(-1)).toBe("send");
+  await arcCard.getByRole("button",{name:"Stop tracking"}).click();
   await expect(cards.first().getByText("Your first confirmed swap fee will appear here.")).toBeVisible();
   const activity = page.getByRole("region",{name:"Treasury activity"});
   const market = activity.getByRole("region",{name:"Token prices"});

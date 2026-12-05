@@ -174,7 +174,7 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
       <TreasuryOperations owner={owner} revision={settlementVersion} onChecked={refreshSettlement} />
       <section className="source-workbench" aria-labelledby="source-workbench-title">
         <div className="vault-head"><div><h2 id="source-workbench-title">Swap and collect a fee</h2>
-          <p>Choose a test network and review the output and the app fee before you trade.</p></div>
+            <p>Get a quote on any card. 1Shot switches to that network when you review the swap.</p></div>
           <Link className="workspace-secondary" href="/workspace?setup=connect" onClick={()=>setAddressKind("jar")}>Add a fee jar</Link>
         </div>
         <div className="source-cards">

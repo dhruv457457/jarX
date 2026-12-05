@@ -27,7 +27,7 @@ function clearPending(key: string, hash: Hex) {
 export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
   venue: SwapVenue; owner: Address; jar?: Address; sources: Source[]; onFeeConfirmed: () => void;
 }) {
-  const { sendTreasuryTransaction } = useWallet();
+  const { openTreasuryNetwork, sendTreasuryTransaction } = useWallet();
   const id = useId();
   const explorer = venue.explorer + "/tx/";
   const key = `jarx.swap.${venue.chain}.${owner}.${jar ?? owner}`;
@@ -51,6 +51,20 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
   const [historyError, setHistoryError] = useState("");
   const [notice, setNotice] = useState("");
   const [retry, setRetry] = useState(0);
+
+  async function checkFunds() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError("");
+    try { await openTreasuryNetwork(owner,venue.chain); }
+    catch (error) {
+      setError(error instanceof Error ? error.message : `Couldn’t open ${venue.network} in 1Shot.`);
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
 
   function trackReceipt(hash: Hex) {
     try { localStorage.setItem(key, hash); } catch { /* The wallet still records submission. */ }
@@ -191,7 +205,8 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
       setQuote(null);
     } catch (err) {
       const cancelled = err && typeof err === "object" && "code" in err && err.code === 4001;
-      setError(cancelled ? "Swap cancelled in 1Shot." : err instanceof Error ? err.message : "The swap didn’t complete.");
+      setError(cancelled && !(err instanceof Error && err.cause) ? "Swap cancelled in 1Shot."
+        : err instanceof Error ? err.message : "The swap didn’t complete.");
     } finally { inFlight.current = false; setBusy(false); }
   }
 
@@ -202,14 +217,13 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
     </header>
     <form className="swap-form" onSubmit={review}>
       <p className="source-pair">{venue.native} <span aria-hidden="true">→</span> {venue.outputSymbol}</p>
-      {jar ? <p>App fee · 0.2% in {wrappedLabel} to your jar.</p>
-        : <label>App fee destination
+      {!jar && available.length > 0 && <label>App fee destination on {venue.network}
           <select value={selected} disabled={busy || Boolean(pending)} onChange={event=>{setSelected(event.target.value);setQuote(null);setError("");}}>
             <option value="">Connected wallet</option>
             {available.map(source=><option key={source.address} value={source.address}>Saved jar · {source.address.slice(0,8)}…{source.address.slice(-4)}</option>)}
           </select>
         </label>}
-      {!jar && <p>App fee · {venue.version === 4 ? "Up to " : ""}0.2% in {wrappedLabel} to {direct ? "your wallet" : "the selected jar"}.</p>}
+      <p>App fee · {venue.version === 4 ? "Up to " : ""}0.2% in {wrappedLabel} to {direct ? "your wallet" : "your fee jar"}.</p>
       {venue.version === 4 && <p>Arc also uses test USDC for network fees. This test pool’s exchange rate can differ from the real market rate.</p>}
       <label htmlFor={id+"-amount"}>Pay in test {venue.native}</label>
       <input id={id+"-amount"} name="amount" inputMode="decimal" autoComplete="off" required value={amount}
@@ -223,8 +237,10 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
       <div className="vault-actions">
         {quote && !quote.funded ? <button type="submit" data-action="quote" disabled={busy}>Refresh quote</button> :
           <button className="workspace-primary" type="submit" disabled={busy || Boolean(pending)}>
-            {busy ? "Working…" : quote ? "Review swap in 1Shot" : "Get swap quote"}
+            {busy ? "Working…" : quote ? `Review on ${venue.network} in 1Shot` : "Get swap quote"}
           </button>}
+        {quote && !quote.funded && <button type="button" disabled={busy}
+          onClick={()=>void checkFunds()}>{`Open ${venue.network} in 1Shot`}</button>}
         {quote?.funded && <button type="submit" data-action="quote" disabled={busy}>Refresh quote</button>}
       </div>
       {pending && <div className="claim-receipt">

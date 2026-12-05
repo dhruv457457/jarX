@@ -80,6 +80,8 @@ Open **Swap and collect a fee** in a created treasury. Enter 0.0001 to 0.01 Base
 
 The three swap cards use Base Sepolia Uniswap v3, Ethereum Sepolia Uniswap v3 and Arc Testnet Uniswap v4 pools. Base sends fees to the deployed JarX jar. The other cards use the connected wallet or a saved jar with verified ownership. Each card keeps chain-specific receipts. `npm run test:arc-swap` simulates the Arc router against public testnet state and checks the fee and output logs. [Uniswap v4 swap encoding](https://developers.uniswap.org/docs/protocols/v4/guides/swapping/routing)
 
+Quotes use the network on the selected card. Selecting **Review** switches 1Shot to that network before the wallet presents the transaction for approval. If a quote shows insufficient funds, use **Open [network] in 1Shot** to switch directly to that wallet balance. [1Shot wallet quickstart](https://1shotapi.com/docs/quickstarts/1shot-wallet)
+
 The project test wallet ran a public Base Sepolia payout from swap to claim. The release paid 25 test USDC to the vault. A 10 test USDC withdrawal left 15 claimable. [Swap](https://sepolia.basescan.org/tx/0x6b8a82c62fc16b93df26f8f55cde4ff043c7c0e885fa9cc107a08cb8bdad0145) · [Release](https://sepolia.basescan.org/tx/0x460a7f44127fd4338cf11e37b230f3546661ae9881c8eafa2486c1031d755972) · [Claim](https://sepolia.basescan.org/tx/0xfbcc54afb56ec4594fbce77fb5c6a9d3f0f66e37d324704c322faf2235c90cf5)
 
 ### Base Sepolia basket buyer
