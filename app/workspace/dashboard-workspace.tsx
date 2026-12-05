@@ -24,7 +24,7 @@ import { RouteReview } from "./route-review";
 import { TreasuryAgent } from "./treasury-agent";
 import { TreasuryDetails } from "./treasury-design";
 import { TreasurySwap } from "./treasury-swap";
-import { SwapRunPanel } from "./swap-run";
+import { SwapRunPanel, useSwapRun } from "./swap-run";
 import { VaultBalance } from "./vault-balance";
 import { useWorkspaceFocus, useWorkspaceLocation, type WorkspaceView } from "./workspace-navigation";
 
@@ -91,6 +91,7 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
   const [converted, setConverted] = useState<{ amount: string }>();
   const [savedRoute, setSavedRoute] = useState<DeliveryRoute>("base-ethereum");
   const refresh = useCallback(() => setRevision(value => value + 1), []);
+  const swapRun = useSwapRun(proof.collector,refresh);
   const onConverted = useCallback((amount: string) => { setConverted({ amount }); refresh(); }, [refresh]);
   const operations = useTreasuryOperations({ owner: proof.collector, revision, onChecked: refresh });
   const { data } = operations;
@@ -152,8 +153,13 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
       <PageTitle title="Fee sources">See where fees are held and how USDC reaches the Base payout vault.</PageTitle>
       <SectionLinks active={view} links={feeViews} />
       {readStatus}
-      <FeeFlow data={data} owner={proof.collector} sources={sources} visible={view==="fee-sources"} network={feeNetwork} onNetwork={setFeeNetwork} />
-      {data && <OperationsCharts operations={data} network={feeNetwork} onNetwork={setFeeNetwork} />}
+      <div className="desk-swap-layout desk-collection-layout">
+        <FeeFlow data={data} owner={proof.collector} sources={sources} visible={view==="fee-sources"}
+          network={feeNetwork} onNetwork={setFeeNetwork} projectRun={swapRun.run} />
+        <SwapRunPanel controller={swapRun} />
+      </div>
+      {data && <OperationsCharts operations={data} network={feeNetwork} onNetwork={setFeeNetwork}
+        projectTrades={swapRun.run?.trades} />}
     </section>
 
     <section className="desk-pane" id="basket-sale" hidden={view !== "basket-sale"}>
@@ -163,11 +169,11 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
     </section>
 
     <section className="desk-pane" id="swap-demo" hidden={view !== "swap-demo"}>
-      <PageTitle title="Swaps">Trade on a test network and follow the fees into your treasury.</PageTitle>
+      <PageTitle title="Swaps">Choose a network for a manual trade, or run a project-funded batch on Base Sepolia.</PageTitle>
       <SectionLinks active={view} links={feeViews} />
       {(openedSwap || view === "swap-demo") && <div className="desk-swap-layout">
         <SwapWorkbench proof={proof} sources={sources} onFeeConfirmed={refresh} />
-        <SwapRunPanel owner={proof.collector} visible={view==="swap-demo"} onCredit={refresh} />
+        <SwapRunPanel controller={swapRun} />
       </div>}
     </section>
 

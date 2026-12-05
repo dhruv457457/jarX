@@ -505,7 +505,7 @@ html:has(.wallet-dialog[open]) {
 .workspace .setup-error { color: #ffc6ac; }
 .workspace-panel .setup-status:not(:empty), .workspace-panel .setup-error { margin-block-start: .75rem; }
 
-.workspace-account { margin-inline-start: auto; }
+.workspace-account { position: relative; margin-inline-start: auto; }
 .workspace-account summary { list-style: none; font-family: var(--mono); font-size: .8125rem; font-weight: 400; }
 .workspace-account summary::-webkit-details-marker { display: none; }
 .workspace-account summary::after { content: "⌄"; margin-inline-start: .5rem; }
@@ -514,7 +514,7 @@ html:has(.wallet-dialog[open]) {
   z-index: 2;
   top: calc(100% + .5rem);
   inset-inline-end: 0;
-  width: min(20rem, 100%);
+  width: min(20rem, calc(100vw - 2rem));
   display: grid;
   gap: .65rem;
   padding: 1rem;
@@ -523,6 +523,10 @@ html:has(.wallet-dialog[open]) {
   background: var(--treasury-raised);
 }
 .workspace-account .workspace-primary { border-color: var(--treasury-control); background: transparent; color: inherit; }
+.workspace-account code { overflow-wrap: anywhere; }
+@media (max-width: 1320px) {
+  .desk-swap-layout.desk-collection-layout { grid-template-columns: minmax(0, 1fr); }
+}
 .workspace-account .workspace-primary:hover { background: var(--treasury-active); }
 .workspace-account > div > span { color: var(--treasury-secondary); }
 

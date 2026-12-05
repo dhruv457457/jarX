@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { requestOrigin, sessionOwner } from "../../../../lib/session-request";
 import { changeSwapRun, planKey, planSwapRun, recordingConfig, visibleSwapRun } from "../../../../lib/swap-run";
 import { SetupNotice } from "../../../../lib/treasury-chain";
+import { testUsdc } from "../../../../lib/treasury-types";
 import { readSwapRun, workspaceState } from "../../../../lib/workspace-store";
 
 function json(body: unknown, status = 200) {
@@ -17,8 +18,9 @@ export async function GET(request: NextRequest) {
   const owner = access(request);
   if (!owner) return json({error:"Reconnect to view the swap run."},401);
   try {
-    const enabled = Boolean(recordingConfig(owner));
-    return json({enabled,run:enabled ? visibleSwapRun(await readSwapRun(owner)) : null});
+    const config = recordingConfig(owner);
+    return json({enabled:Boolean(config),inputAsset:config?.input === testUsdc ? "test USDC" : "jxUSD",
+      run:config ? visibleSwapRun(await readSwapRun(owner)) : null});
   } catch {
     return json({error:"JarX couldn’t load the swap run."},503);
   }

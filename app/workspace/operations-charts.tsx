@@ -6,12 +6,14 @@ import { swapVenues } from "../../lib/swap-types";
 import { NetworkMark, networkNames, TokenMark } from "./workspace-assets";
 import type { Operations } from "../../lib/operations";
 import type { Dashboard } from "../../lib/dashboard";
+import type { RunTrade } from "../../lib/swap-run-types";
 
 const date = new Intl.DateTimeFormat("en",{month:"short",day:"numeric",timeZone:"UTC"});
 const dayLabel = (day:number) => date.format(new Date(day*86_400_000));
 
-export function OperationsCharts({ operations, network, onNetwork }: {
+export function OperationsCharts({ operations, network, onNetwork, projectTrades }: {
   operations: Dashboard; network: number; onNetwork: (network: number) => void;
+  projectTrades?: RunTrade[];
 }) {
   const [range,setRange] = useState(7);
   const chain = swapVenues[network].chain;
@@ -31,6 +33,7 @@ export function OperationsCharts({ operations, network, onNetwork }: {
   const asset = "test "+venue.wrappedSymbol;
 
   const receipts = operations.latest.filter(receipt => receipt?.chain === chain);
+  const runReceipts = network === 0 ? [...(projectTrades ?? [])].reverse() : [];
   const balance = operations.balances.find(item => item.chain === chain);
   return <div className="desk-network-workbench">
     <div className="desk-control-row"><h2>{networkNames[network]} holdings</h2>
@@ -80,10 +83,16 @@ export function OperationsCharts({ operations, network, onNetwork }: {
     </div>
     <div className="desk-control-row desk-source-receipts"><h2>Source receipts</h2><small><NetworkMark index={network} /> {networkNames[network]}</small></div>
     <div className="treasury-panel desk-source-ledger">
-      {receipts.length ? receipts.map(receipt => receipt && <a key={receipt.hash} className="desk-receipt-row"
+      {runReceipts.map(trade => <a key={trade.hash} className="desk-receipt-row"
+        href={venue.explorer + "/tx/" + trade.hash} target="_blank" rel="noreferrer">
+        <span><TokenMark symbol="USDC" /> {trade.symbol} project swap fee</span>
+        <strong>{formatUnits(BigInt(trade.fee),6)} USDC ↗</strong>
+      </a>)}
+      {receipts.map(receipt => receipt && <a key={receipt.hash} className="desk-receipt-row"
         href={venue.explorer + "/tx/" + receipt.hash} target="_blank" rel="noreferrer">
         <span><TokenMark symbol={venue.wrappedSymbol} /> Swap fee</span><strong>{formatEther(BigInt(receipt.fee))} {venue.wrappedSymbol} ↗</strong>
-      </a>) : <p>No verified fees on this network yet.</p>}
+      </a>)}
+      {!receipts.length && !runReceipts.length && <p>No verified fees on this network yet.</p>}
     </div>
   </div>;
 }

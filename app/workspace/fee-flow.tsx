@@ -5,6 +5,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { formatEther, formatUnits, isAddressEqual, type Address } from "viem";
 import type { Dashboard } from "../../lib/dashboard";
 import { deliveryRoutes } from "../../lib/delivery-types";
+import type { SwapRunView } from "../../lib/swap-run";
 import { swapVenues } from "../../lib/swap-types";
 import type { Source } from "../../lib/treasury-types";
 import { routeAnchors } from "./dashboard";
@@ -18,9 +19,8 @@ const routes = [
 
 type FeeEvent = { key: string; description: string; symbol: string; href: string; index: number; segment: "collect" | "credit"; time?: number };
 
-function eventsFor(data: Dashboard | null, owner: Address): FeeEvent[] {
-  if (!data) return [];
-  const swaps: FeeEvent[] = data.latest.flatMap(receipt => {
+function eventsFor(data: Dashboard | null, owner: Address, projectRun: SwapRunView | null): FeeEvent[] {
+  const swaps: FeeEvent[] = (data?.latest ?? []).flatMap(receipt => {
     const index = swapVenues.findIndex(venue => venue.chain === receipt?.chain);
     if (!receipt || index < 0) return [];
     const venue = swapVenues[index];
@@ -30,22 +30,32 @@ function eventsFor(data: Dashboard | null, owner: Address): FeeEvent[] {
       description: `${formatEther(BigInt(receipt.fee))} ${venue.wrappedSymbol} → ${networkNames[index]} ${holder}`,
       symbol: venue.wrappedSymbol, href: venue.explorer + "/tx/" + receipt.hash, index, segment: "collect" as const,
     }];
-  }).sort((a, b) => b.time - a.time);
-  const release = data.payouts.find(item => item.kind === "release");
-  if (release) swaps.push({
+  });
+  const projectEvents: FeeEvent[] = [...(projectRun?.trades ?? [])].reverse().map(trade=>({
+    key:trade.hash,time:trade.time,
+    description:`${formatUnits(BigInt(trade.fee),6)} USDC → Base fee jar · ${trade.symbol} project swap`,
+    symbol:"USDC",href:swapVenues[0].explorer+"/tx/"+trade.hash,index:0,segment:"collect",
+  }));
+  const receipts = [...projectEvents,...swaps].sort((a,b)=>(b.time ?? 0)-(a.time ?? 0));
+  if (projectRun?.releaseHash && projectRun.credit) receipts.unshift({
+    key:projectRun.releaseHash,description:`${formatUnits(BigInt(projectRun.credit),6)} USDC → Base vault · Project basket sale`,
+    symbol:"USDC",href:swapVenues[0].explorer+"/tx/"+projectRun.releaseHash,index:0,segment:"credit",
+  });
+  const release = data?.payouts.find(item => item.kind === "release" && item.hash !== projectRun?.releaseHash);
+  if (release) receipts.push({
     key: release.hash, description: `${formatUnits(BigInt(release.amount), 6)} USDC → Base vault · Basket sale`,
     symbol: "USDC", href: swapVenues[0].explorer + "/tx/" + release.hash, index: 0, segment: "credit",
   });
-  const delivered = data.lastDelivered;
+  const delivered = data?.lastDelivered;
   const route = delivered?.route;
   if ((route === "ethereum-base" || route === "arc-base") && delivered?.destinationHash && delivered.received !== null) {
-    swaps.push({
+    receipts.push({
       key: delivered.destinationHash, description: `${formatUnits(BigInt(delivered.received), 6)} USDC → Base vault · Delivery`,
       symbol: "USDC", href: deliveryRoutes[route].destinationExplorer + delivered.destinationHash,
       index: route === "arc-base" ? 2 : 1, segment: "credit",
     });
   }
-  return swaps;
+  return receipts;
 }
 
 type Point = { x: number; y: number };
@@ -88,14 +98,15 @@ function measureWires(surface: HTMLElement): Layout | null {
   };
 }
 
-export function FeeFlow({ data, owner, sources, visible, network, onNetwork }: {
+export function FeeFlow({ data, owner, sources, visible, network, onNetwork, projectRun }: {
   data: Dashboard | null; owner: Address; sources: Source[]; visible: boolean; network: number;
   onNetwork: (network: number) => void;
+  projectRun: SwapRunView | null;
 }) {
   const id = useId();
   const map = useRef<HTMLDivElement>(null);
   const holderDialog = useRef<HTMLDialogElement>(null);
-  const receipts = useMemo(() => eventsFor(data, owner), [data, owner]);
+  const receipts = useMemo(() => eventsFor(data, owner, projectRun), [data, owner, projectRun]);
   const lastReceipts = useRef(new Set<string>());
   const [layout, setLayout] = useState<Layout | null>(null);
   const [paused, setPaused] = useState(false);

@@ -13,6 +13,8 @@ import { createPublicClient, createTestClient, createWalletClient, erc20Abi, htt
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
 import { basketPriceCall } from "../lib/release-types";
+import { permit2, permitAbi } from "../lib/recording-pools";
+import { swapRouter } from "../lib/swap-types";
 import { changeSwapRun, planKey, planSwapRun, recordingConfig, visibleSwapRun } from "../lib/swap-run";
 import { recoverProof, registry, setupData } from "../lib/treasury-chain";
 import { testUsdc, vaultAbi } from "../lib/treasury-types";
@@ -72,13 +74,12 @@ try {
   await test.setBalance({address:minter,value:parseEther("1")});
   const issuer = createWalletClient({account:minter,chain:baseSepolia,transport});
   await confirmed(await issuer.writeContract({address:testUsdc,abi:marketAbi,functionName:"configureMinter",args:[owner.address,10_000_000_000n]}));
-  await confirmed(await wallet.writeContract({address:testUsdc,abi:marketAbi,functionName:"mint",args:[trader.address,10_000_000n]}));
+  await confirmed(await wallet.writeContract({address:testUsdc,abi:marketAbi,functionName:"mint",args:[trader.address,20_000_000n]}));
   await confirmed(await wallet.writeContract({address:testUsdc,abi:marketAbi,functionName:"mint",args:[buyer.address,10_000_000n]}));
   const manifest = (await registry())!;
   await confirmed(await wallet.sendTransaction({to:manifest.collectorFactory.address,data:setupData}));
   const proof = (await recoverProof(client,manifest,owner.address))!;
   await startJob(owner.address);
-  await confirmed(await wallet.sendTransaction(basketPriceCall(proof,50_000n,2n)));
   assert.equal(await balance(proof.vault),0n);
 
   const env = {...process.env,JARX_RECORDING_OWNER:owner.address,JARX_RECORDING_USDC_PER_SWAP:"500",
@@ -92,7 +93,31 @@ try {
   Object.assign(process.env,env,{JARX_RECORDING_TOKENS:tokens,JARX_RECORDING_INPUT_TOKEN:input});
   const config = recordingConfig(owner.address)!;
   assert.equal(recordingConfig(buyer.address),null);
+  const collectionPlan = await planSwapRun(config,proof);
+  assert.match(collectionPlan.settlementIssue ?? "",/basket costs 25 test USDC/i);
+  const collection = (await changeSwapRun(config,proof,"start",undefined,planKey(collectionPlan)))!;
+  for (let i=0;i<65;i++) {
+    const current = (await changeSwapRun(config,proof,"advance",collection.id))!;
+    if (current.state === "collected") break;
+    assert.equal(current.state,"running",current.reason);
+    await delay(900);
+  }
+  const collected = (await readSwapRun(owner.address))!;
+  assert.equal(collected.state,"collected");
+  assert.equal(new Set(collected.trades.map(trade=>trade.hash)).size,10);
+  assert.equal(collected.releaseHash,undefined);
+  assert.equal(await balance(proof.jar),10_000_000n);
+  assert.equal(await balance(proof.vault),0n);
+
+  await confirmed(await wallet.sendTransaction(basketPriceCall(proof,50_000n,2n)));
+  const traderWallet = createWalletClient({chain:baseSepolia,account:trader,transport});
+  const expiry = Number((await client.getBlock()).timestamp)+7*86400;
+  for (const [asset,amount] of [[config.input,5_000_000_000n],[testUsdc,10_000_000n]] as const) {
+    await confirmed(await traderWallet.writeContract({address:asset,abi:erc20Abi,functionName:"approve",args:[permit2,amount]}));
+    await confirmed(await traderWallet.writeContract({address:permit2,abi:permitAbi,functionName:"approve",args:[asset,swapRouter,amount,expiry]}));
+  }
   const plan = await planSwapRun(config,proof);
+  assert.equal(plan.settlementIssue,undefined);
   const run = (await changeSwapRun(config,proof,"start",undefined,planKey(plan)))!;
   assert.equal((await changeSwapRun(config,proof,"start",undefined,planKey(plan)))?.id,run.id);
   let observedFeesBeforeSettlement = false;
@@ -102,7 +127,7 @@ try {
     if (progress.state === "settled") break;
     assert.ok(["running","waiting"].includes(progress.state),progress.reason);
     if (!observedFeesBeforeSettlement && progress.trades.length > 0) {
-      assert.equal(await balance(proof.jar),1_000_000n);
+      assert.equal(await balance(proof.jar),11_000_000n);
       assert.equal(await balance(proof.vault),0n);
       observedFeesBeforeSettlement = true;
     }
@@ -120,7 +145,7 @@ try {
   await confirmed(await wallet.writeContract({address:proof.vault,abi:vaultAbi,functionName:"withdraw",args:[20_000n]}));
   assert.equal(await balance(proof.vault),30_000n);
   assert.equal(await balance(owner.address),20_000n);
-  console.log("PASS V3 pool provisioning, ten distinct swaps, verified basket credit, persisted run, and partial owner claim on the Base Sepolia fork.");
+  console.log("PASS collection with a blocked sale, verified basket credit, persisted swap runs, and partial owner claim on the Base Sepolia fork.");
 } finally {
   fork.kill();
   await (globalThis as typeof globalThis & {jarxPool?:pg.Pool}).jarxPool?.end();

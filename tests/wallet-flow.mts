@@ -322,6 +322,7 @@ try {
   await page.unroute(routeReviewUrl);
   await openSection("Fee sources");
   await expect(page.getByRole("region",{name:"Fee flow"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Project swap run",exact:true})).toBeVisible();
   await page.getByRole("link",{name:"Swaps",exact:true}).click();
   await page.getByRole("heading",{name:"Project swap run",exact:true}).waitFor();
   await expect(page.getByRole("heading",{name:"Swap and collect a fee"})).toBeVisible();
@@ -558,7 +559,13 @@ try {
   await page.getByRole("link",{name:"Add a fee jar"}).click();
   await expect(page.getByRole("heading",{name:"Saved addresses"})).toBeVisible();
   await page.getByLabel("Wallet account").click();
-  await page.getByRole("button",{name:"Disconnect wallet"}).click();
+  const walletMenu = page.locator(".workspace-account > div");
+  await expect(walletMenu).toBeVisible();
+  const triggerBounds = (await page.getByLabel("Wallet account").boundingBox())!;
+  const menuBounds = (await walletMenu.boundingBox())!;
+  assert.ok(menuBounds.y >= triggerBounds.y+triggerBounds.height && menuBounds.y-triggerBounds.y < 65);
+  assert.ok(menuBounds.x >= 0 && menuBounds.x+menuBounds.width <= 390);
+  await walletMenu.getByRole("button",{name:"Disconnect wallet"}).click();
   await expect(page.getByRole("heading",{name:"Open your workspace"})).toBeVisible();
   account=privateKeyToAccount(generatePrivateKey());
   await page.getByRole("button",{name:"Connect wallet",exact:true}).click();

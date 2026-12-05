@@ -31,24 +31,20 @@ export async function withSwapRunLock<T>(owner: Address, trader: Address, work: 
   run: SwapRun | null, save: (run: SwapRun) => Promise<void>,
 ) => Promise<T>) {
   const connection = await database().connect();
-  let locked = false;
   let discard = false;
   try {
-    const key = trader.toLowerCase();
-    const {rows:[lock]} = await connection.query("SELECT pg_try_advisory_lock(hashtextextended($1,9075)) AS locked",[key]);
+    await connection.query("BEGIN");
+    const {rows:[lock]} = await connection.query("SELECT pg_try_advisory_xact_lock(hashtextextended($1,9076)) AS locked",[trader.toLowerCase()]);
     if (!lock.locked) return null;
-    locked = true;
     const {rows:[row]} = await connection.query("SELECT run FROM jarx.swap_runs WHERE owner=$1",[owner.toLowerCase()]);
     return await work(row?.run ?? null, async run => {
-      await connection.query(`INSERT INTO jarx.swap_runs(owner,run) VALUES ($1,$2)
+      // Commit the intent before broadcasting it. The other connection only holds the trader lock.
+      await database().query(`INSERT INTO jarx.swap_runs(owner,run) VALUES ($1,$2)
         ON CONFLICT(owner) DO UPDATE SET run=excluded.run`,[owner.toLowerCase(),run]);
     });
   } finally {
     try {
-      if (locked) {
-        const {rows:[row]} = await connection.query("SELECT pg_advisory_unlock(hashtextextended($1,9075)) AS unlocked",[trader.toLowerCase()]);
-        discard = !row?.unlocked;
-      }
+      await connection.query("ROLLBACK");
     } catch { discard = true; }
     connection.release(discard);
   }
@@ -355,11 +351,11 @@ export async function withBuyerLock<T>(buyer: Address, owner: Address, work: (st
 })=>Promise<T>) {
   const connection = await database().connect();
   const key = buyer.toLowerCase();
-  let locked = false;
+  let discard = false;
   try {
-    const {rows:[lock]} = await connection.query("SELECT pg_try_advisory_lock(hashtextextended($1,9074)) AS locked",[key]);
+    await connection.query("BEGIN");
+    const {rows:[lock]} = await connection.query("SELECT pg_try_advisory_xact_lock(hashtextextended($1,9074)) AS locked",[key]);
     if (!lock.locked) throw new Error("This buyer is already working.");
-    locked = true;
     const {rows:[row]} = await connection.query("SELECT owner,intent FROM jarx.buyer_intents WHERE buyer=$1",[key]);
     if (row && row.owner !== owner.toLowerCase()) {
       throw new Error("Resume this buyer against its previous collector before starting another basket.");
@@ -367,18 +363,14 @@ export async function withBuyerLock<T>(buyer: Address, owner: Address, work: (st
     return await work({
       pending:row?.intent ?? null,
       async save(intent) {
-        await connection.query("INSERT INTO jarx.buyer_intents (buyer,owner,intent) VALUES ($1,$2,$3)",[key,owner.toLowerCase(),intent]);
+        await database().query("INSERT INTO jarx.buyer_intents (buyer,owner,intent) VALUES ($1,$2,$3)",[key,owner.toLowerCase(),intent]);
       },
-      async clear() { await connection.query("DELETE FROM jarx.buyer_intents WHERE buyer=$1",[key]); },
+      async clear() { await database().query("DELETE FROM jarx.buyer_intents WHERE buyer=$1",[key]); },
     });
   } finally {
-    // Discard the pooled connection if the session lock cannot be released.
-    let unlocked = !locked;
     try {
-      if (locked) {
-        const {rows:[row]} = await connection.query("SELECT pg_advisory_unlock(hashtextextended($1,9074)) AS unlocked",[key]);
-        unlocked = Boolean(row.unlocked);
-      }
-    } finally { connection.release(!unlocked); }
+      await connection.query("ROLLBACK");
+    } catch { discard = true; }
+    connection.release(discard);
   }
 }
