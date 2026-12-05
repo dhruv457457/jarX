@@ -8,6 +8,7 @@ import { useWallet } from "../wallet";
 
 type Quote = {
   minimum: string; output: string; fee: string; deadline: number; block: string; funded: boolean; balance: string; recipient: Address;
+  relayerRpcUnavailable?: boolean;
 };
 type FeeBalance = {amount: string; block: string; recipient: Address};
 
@@ -195,6 +196,7 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
         setQuote(null);
         throw new Error("Get a fresh quote before reviewing in 1Shot.");
       }
+      if (quote.relayerRpcUnavailable) return;
       const previous = readPending(key);
       if (previous) { setPending(previous); setQuote(null); return; }
       const minimum = BigInt(quote.minimum);
@@ -234,14 +236,16 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
         <div><dt>App fee to your {direct ? "wallet" : "jar"}</dt><dd>{formatEther(BigInt(quote.fee))} {wrappedLabel}</dd></div>
       </dl>}
       {quote && !quote.funded && <p role="status">This wallet has {quote.balance} test {venue.native}. Add funds on {venue.network} and refresh. 1Shot shows the network fee separately.</p>}
+      {quote?.relayerRpcUnavailable && <p role="status">Your swap quote is ready. 1Shot can’t reach its Arc gas estimation endpoint. Check again before opening the wallet.</p>}
       <div className="vault-actions">
-        {quote && !quote.funded ? <button type="submit" data-action="quote" disabled={busy}>Refresh quote</button> :
+        {quote?.relayerRpcUnavailable ? <button type="submit" data-action="quote" disabled={busy}>Check 1Shot again</button>
+          : quote && !quote.funded ? <button type="submit" data-action="quote" disabled={busy}>Refresh quote</button> :
           <button className="workspace-primary" type="submit" disabled={busy || Boolean(pending)}>
             {busy ? "Working…" : quote ? `Review on ${venue.network} in 1Shot` : "Get swap quote"}
           </button>}
         {quote && !quote.funded && <button type="button" disabled={busy}
           onClick={()=>void checkFunds()}>{`Open ${venue.network} in 1Shot`}</button>}
-        {quote?.funded && <button type="submit" data-action="quote" disabled={busy}>Refresh quote</button>}
+        {quote?.funded && !quote.relayerRpcUnavailable && <button type="submit" data-action="quote" disabled={busy}>Refresh quote</button>}
       </div>
       {pending && <div className="claim-receipt">
         <p role="status">Checking swap receipt. <a className="treasury-link" href={explorer+pending} target="_blank" rel="noreferrer">View transaction ↗</a></p>

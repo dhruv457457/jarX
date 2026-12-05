@@ -7,6 +7,8 @@ import { quoteTreasurySwap, readFeeBalance, verifyTreasurySwap } from "../../../
 import { swapAmountFits, swapAmountMessage, swapVenue } from "../../../../lib/swap-types";
 import { inspect } from "../../../../lib/inspect";
 import { baseTestId, type Source } from "../../../../lib/treasury-types";
+import { arcTestId } from "../../../../lib/arc-swap";
+import { arcRelayerRpcUnavailable } from "../../../../lib/arc-relayer";
 
 function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers:{ "Cache-Control":"private, no-store" } });
@@ -63,7 +65,12 @@ export async function POST(request: NextRequest) {
         }
         jar = selected.address;
       }
-      return json(await quoteTreasurySwap({collector:owner,jar}, amount,venue));
+      const quote = await quoteTreasurySwap({collector:owner,jar},amount,venue);
+      if (venue.chain === arcTestId && quote.funded) {
+        return json({...quote,relayerRpcUnavailable:
+          await arcRelayerRpcUnavailable(owner,jar,amount,BigInt(quote.minimum),BigInt(quote.deadline))});
+      }
+      return json(quote);
     }
     if (body?.action === "verify" && typeof body.hash === "string" && isHash(body.hash)) {
       const result = await verifyTreasurySwap({collector:owner,jar:destination}, body.hash,venue,

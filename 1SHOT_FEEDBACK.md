@@ -1,6 +1,6 @@
 # JarX feedback for 1Shot Wallet
 
-**Last updated December 4, 2026.** Add a dated entry when a wallet issue is reproduced, verified fixed, or passed to 1Shot.
+**Last updated December 5, 2026.** Add a dated entry when a wallet issue is reproduced, verified fixed, or passed to 1Shot.
 
 ## Integration
 
@@ -103,3 +103,11 @@ JarX now sends the plain-text challenge shown in 1Shot's playground and verifies
 - The JarX retry message, plus the wallet method, error code or 1Shot analytics event if available. If the failure is at server verification, capture the HTTP status for `/api/session`.
 
 Share public error text and the failing stage. Keep signatures, passkey data, cookies and other credentials out of the report.
+
+## December 5 · Arc Testnet gas estimate uses a hostname that fails DNS
+
+**Observed with `@1shotapi/ows-provider@0.10.0`.** JarX’s Arc card quoted a 0.01 test USDC → EURC swap. The connected account held 40 test USDC. The wallet selected chain `0x4cef52`, but the **Send transaction** sheet showed `Gas estimation failed: getaddrinfo ENOTFOUND rpc.testnet.arc.network` and left **Sign** disabled.
+
+**Reproduced outside the wallet.** `relayer_estimate7710Transaction` on the development relayer returned the same error with an unsigned Arc swap estimate. The current Arc RPC at `https://rpc.testnet.arc.io` returned chain `0x4cef52`, and its own gas estimate for the same swap succeeded. The legacy hostname returned `ENOTFOUND`. [1Shot relayer reference](https://1shotapi.com/docs/api-reference/public-relayer)
+
+**Expected result.** The relayer estimates Arc Testnet gas using an endpoint that resolves and returns the Arc chain ID. JarX now shows a retry state for this exact upstream error before opening the wallet.

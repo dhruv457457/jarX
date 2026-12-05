@@ -72,7 +72,7 @@ try {
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: url });
   let account=privateKeyToAccount(generatePrivateKey());
   const challenges: string[]=[];
-  let connects=0, failOnce=true, selectedChain="0x13b2", arcAdded=false, fundedArc=false, blockArcSwitch=false;
+  let connects=0, failOnce=true, selectedChain="0x13b2", arcAdded=false, fundedArc=false, blockArcSwitch=false, arcRelayDown=false;
   const arcCalls: string[] = [];
   await ctx.exposeBinding("fixtureWalletRequest",async({frame},method:string,params:unknown[])=>{
     assert.equal(new URL(frame.url()).hostname,"wallet.1shotapi.com");
@@ -142,7 +142,7 @@ try {
     if (body?.chain !== 5042002) return route.continue();
     if (body.action === "verify") return route.fulfill({json:{status:"pending"}});
     await route.fulfill({json:{minimum:"100",output:"105",fee:"20000000000000",deadline:Math.floor(Date.now()/1000)+300,
-      block:"100",funded:fundedArc,balance:fundedArc?"2":"0",recipient:account.address}});
+      block:"100",funded:fundedArc,balance:fundedArc?"2":"0",recipient:account.address,relayerRpcUnavailable:arcRelayDown}});
   });
   await page.route("**/api/market?asset=*",async route=>{
     const asset = new URL(route.request().url()).searchParams.get("asset");
@@ -241,8 +241,14 @@ try {
   await page.getByRole("button",{name:"Close wallet"}).click();
   assert.equal(selectedChain,"0x4cef52");
   fundedArc=true;
+  arcRelayDown=true;
   await arcCard.getByRole("button",{name:"Refresh quote"}).click();
   const reviewArc = arcCard.getByRole("button",{name:"Review on Arc Testnet in 1Shot"});
+  await expect(arcCard.getByText(/1Shot can’t reach its Arc gas estimation endpoint/)).toBeVisible();
+  await expect(reviewArc).toHaveCount(0);
+  assert.ok(!arcCalls.includes("send"));
+  arcRelayDown=false;
+  await arcCard.getByRole("button",{name:"Check 1Shot again"}).click();
   selectedChain="0x14a34";
   blockArcSwitch=true;
   await reviewArc.click();
