@@ -10,6 +10,7 @@ import { pendingDeliveryStates, type DeliveryRecord, type DeliveryRoute } from "
 import type { SwapRun } from "./swap-run-types";
 import type { ConversionReceipt } from "./conversion-types";
 import type { IncomingDecision } from "./delivery-permission-types";
+import type { SettlementDecision } from "./settlement-decision";
 
 const poolSlot = globalThis as typeof globalThis & { jarxPool?: Pool };
 function database() {
@@ -348,8 +349,44 @@ export async function dailyFees(owner: Address, since: number): Promise<DailyFee
   return rows;
 }
 
-export async function reserveChatCall(limit: number) {
-  const result = await database().query(`INSERT INTO jarx.chat_model_usage (day,calls)
+export async function settlementComparison(owner: Address,vault: Address): Promise<SettlementDecision|null> {
+  const {rows:[row]} = await database().query<{decision:SettlementDecision}>(
+    `SELECT decision FROM jarx.settlement_comparisons WHERE workspace_id=${scope} AND vault=$2`,
+    [owner.toLowerCase(),vault.toLowerCase()]);
+  return row?.decision ?? null;
+}
+
+export async function saveSettlementComparison(owner: Address,vault: Address,decision: SettlementDecision) {
+  await database().query(`INSERT INTO jarx.settlement_comparisons(workspace_id,vault,decision)
+    VALUES (${scope},$2,$3::jsonb) ON CONFLICT (workspace_id,vault) DO UPDATE SET decision=excluded.decision
+    WHERE (jarx.settlement_comparisons.decision->>'checkedAt')::bigint <= (excluded.decision->>'checkedAt')::bigint`,
+    [owner.toLowerCase(),vault.toLowerCase(),JSON.stringify(decision)]);
+  return settlementComparison(owner,vault);
+}
+
+export async function reserveChatCall(owner: Address,limit: number) {
+  // Both counters update in one transaction so an exhausted global budget does
+  // not charge a workspace for a request it cannot send.
+  const connection = await database().connect();
+  try {
+    await connection.query("BEGIN");
+    const workspace = await connection.query(`INSERT INTO jarx.workspace_chat_usage (workspace_id,day,calls)
+      VALUES (${scope},(now() AT TIME ZONE 'UTC')::date,1) ON CONFLICT (workspace_id,day) DO UPDATE
+      SET calls=jarx.workspace_chat_usage.calls+1 WHERE jarx.workspace_chat_usage.calls<$2`,
+      [owner.toLowerCase(),Math.min(limit,3)]);
+    const allowed = workspace.rowCount === 1 && await reserveGlobalChatCall(connection,limit);
+    await connection.query(allowed ? "COMMIT" : "ROLLBACK");
+    return allowed;
+  } catch (error) {
+    await connection.query("ROLLBACK");
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+async function reserveGlobalChatCall(connection: import("pg").PoolClient,limit: number) {
+  const result = await connection.query(`INSERT INTO jarx.chat_model_usage (day,calls)
     VALUES ((now() AT TIME ZONE 'UTC')::date,1)
     ON CONFLICT (day) DO UPDATE SET calls=jarx.chat_model_usage.calls + 1
     WHERE jarx.chat_model_usage.calls < $1`,[limit]);

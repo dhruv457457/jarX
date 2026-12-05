@@ -8,10 +8,14 @@ import pg from "pg";
 import { migrate } from "../scripts/migrate.mjs";
 import { claim, attach, workspaceState, startJob, recordSubmission, recordSwap, recentSwaps, dailyFees, reserveChatCall,
   feeCheckpoint, saveFeeWindow, indexedFees,
+  settlementComparison, saveSettlementComparison,
   recordPayout, payoutActivity, latestBuyerReview, saveBuyerReview, withBuyerLock,
   treasuryAgent, saveTreasuryRule, saveTreasuryDecision, deliveryHistory, recordDelivery, deliveryInTransit, withDeliveryOperator,
   availableConversion, linkDeliveryConversion, recordConversion, incomingDecisions, saveIncomingDecision } from "../lib/workspace-store";
 import { assessTreasury, parseTreasuryRule } from "../lib/treasury-policy";
+import { bridgeEconomics, estimatedIncoming, settlementState, type SettlementDecision, type SettlementPosition } from "../lib/settlement-decision";
+import { answerOperations } from "../lib/operations-chat";
+import type { TreasuryProof } from "../lib/treasury-types";
 import { createServer } from "node:net";
 
 const probe = createServer();
@@ -53,7 +57,37 @@ try {
   await recordSwap(a,{...swap,time:86500,fee:"1234567"},5042002);
   assert.deepEqual(await dailyFees(a,86400),[{day:1,chain:5042002,amount:"1234567",count:1}]);
   assert.deepEqual(await dailyFees(b,0),[]);
-  assert.equal((await Promise.all(Array.from({length:6},()=>reserveChatCall(2)))).filter(Boolean).length,2);
+  assert.equal((await Promise.all(Array.from({length:6},()=>reserveChatCall(a,2)))).filter(Boolean).length,2);
+  assert.equal(await reserveChatCall(b,2),false);
+  const estimate = bridgeEconomics({expected:5_000_000n,expectedFee:60_000n,minimum:5_000_000n,
+    circleCap:70_000n,sourceCost:30_000n,costBps:200});
+  assert.equal(estimate.minimum,"4930000");
+  assert.equal(estimate.net,"4900000");
+  assert.equal(estimate.exceedsLimit,false);
+  assert.equal(bridgeEconomics({expected:5_000_000n,expectedFee:60_000n,minimum:5_000_000n,
+    circleCap:70_000n,sourceCost:null,costBps:200}).net,null);
+  const expiry = Date.now()+60_000;
+  const position: SettlementPosition = {id:"arc-jar",network:"arc",amount:"5000000",decimals:6,holding:"Owned fee jar",
+    asset:"USDC",wallet:false,action:"Deliver USDC",block:"111",href:"#arc-to-base",state:"review",
+    expiresAt:expiry,reason:"Ready for Arc delivery review.",...estimate};
+  const comparison: SettlementDecision = {id:"first",checkedAt:Date.now(),costBps:200,policyRevision:null,claimable:"0",
+    positions:[position,{...position,id:"ethereum-jar",network:"ethereum",wallet:true}]};
+  assert.equal(estimatedIncoming(comparison),"4940000");
+  assert.equal(estimatedIncoming(comparison,expiry),null);
+  assert.equal(settlementState(position,expiry),"unavailable");
+  assert.deepEqual(await saveSettlementComparison(a,b,comparison),comparison);
+  await saveSettlementComparison(a,b,{...comparison,id:"older",checkedAt:comparison.checkedAt-1});
+  assert.equal((await settlementComparison(a,b))?.id,"first");
+  assert.equal(await settlementComparison(b,b),null);
+  assert.equal(await settlementComparison(a,a),null);
+  const proof: TreasuryProof = {collector:a,vault:b,jar:a,releaser:a,factory:a,jarFactory:a,
+    chainId:84532,resource:b,recipient:b,threshold:"1",block:"102",hash};
+  const noActivity = async()=>{throw new Error("The conversation unexpectedly read the activity endpoint.");};
+  assert.match((await answerOperations("hi",null,proof,noActivity)).text,/^Hi\./);
+  const compare = await answerOperations("Compare settlement routes",null,proof,noActivity);
+  const arc = await answerOperations("What about Arc?",compare.context,proof,noActivity);
+  assert.equal(arc.context.position,"arc-jar");
+  assert.match(arc.text,/4\.93 test USDC/);
   const release = {amount:"25000000",block:"103",blockHash:hash};
   const withdrawal = {amount:"10000000",block:"104",blockHash:hash};
   await recordPayout(a,"release",hash,release);

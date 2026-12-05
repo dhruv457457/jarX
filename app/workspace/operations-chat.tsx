@@ -6,15 +6,17 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Address } from "viem";
 import type { ChatAnswer } from "../../lib/operations-chat";
 
-const prompts = ["What changed?", "Why is the buyer waiting?", "What can I claim?", "Where is my delivery?"];
+const prompts = ["Compare settlement routes", "Why is the buyer waiting?", "What can I claim?"];
 
-export function OperationsChat({owner}:{owner:Address}) {
+export function OperationsChat({owner,vault,position,onDecision}:{owner:Address;vault:Address;position?:string;
+  onDecision:(position:string,decisionId?:string)=>void}) {
   const history = useRef<HTMLDivElement>(null);
   const inFlight = useRef<AbortController|null>(null);
   const [messages,setMessages] = useState<{question:string;answer:ChatAnswer}[]>([]);
   const [question,setQuestion] = useState("");
   const [pending,setPending] = useState("");
   const [error,setError] = useState("");
+  const contextKey = `jarx:rex-context:v1:${owner.toLowerCase()}:${vault.toLowerCase()}`;
   useEffect(()=>()=>inFlight.current?.abort(),[]);
   useEffect(()=>{
     if (history.current) history.current.scrollTop = history.current.scrollHeight;
@@ -29,14 +31,19 @@ export function OperationsChat({owner}:{owner:Address}) {
     setQuestion("");
     setPending(input);
     try {
+      let prior: unknown = messages.at(-1)?.answer.context;
+      try { prior ??= JSON.parse(sessionStorage.getItem(contextKey) ?? "null"); } catch {}
       const response = await fetch("/api/workspace/operations",{
         method:"POST",headers:{"Content-Type":"application/json","X-JarX-Account":owner},
         signal:controller.signal,
-        body:JSON.stringify({action:"ask",question:input,prior:messages.at(-1)?.answer.topic}),
+        body:JSON.stringify({action:"ask",question:input,prior,position}),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
-      if (!controller.signal.aborted) setMessages(previous=>[...previous.slice(-19),{question:input,answer:result.answer}]);
+      if (!controller.signal.aborted) {
+        try { sessionStorage.setItem(contextKey,JSON.stringify(result.answer.context)); } catch {}
+        setMessages(previous=>[...previous.slice(-19),{question:input,answer:result.answer}]);
+      }
     } catch (failure) {
       if (!controller.signal.aborted) {
         setQuestion(input);
@@ -63,8 +70,10 @@ export function OperationsChat({owner}:{owner:Address}) {
       {messages.map(({question: asked, answer}, index)=><div key={index} className="operations-chat-turn">
         <p className="operations-question">{asked}</p>
         <div className="operations-answer"><p>{answer.text}</p>
-          <small className="operations-answer-source">{answer.routedBy === "openrouter" ? "OpenRouter · verified data" : "JarX records and feeds"}</small>
+          {answer.source && <small className="operations-answer-source">{answer.source}
+            {answer.checkedAt ? " · " + new Date(answer.checkedAt).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}) : ""}</small>}
           {answer.links.map(link => <a key={link.href} className="treasury-link" href={link.href}
+            onClick={link.href==="#settlement-comparison" && answer.position ? ()=>onDecision(answer.position!,answer.decisionId) : undefined}
             target={link.href.startsWith("#") ? undefined : "_blank"} rel="noreferrer">{link.label} ↗</a>)}
         </div>
       </div>)}

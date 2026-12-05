@@ -45,7 +45,7 @@ export async function checkBuyer(proof: TreasuryProof, payer?: Address, onlyUsdc
     ? await quoteWeth(client,gasEstimateWei,blockNumber).then(amount=>amount+1n).catch(()=>null) : null;
   const result = assessBasket({weth,usdc,resaleQuote,price,gasCost,fresh:checkedAt <= expiresAt});
   const state = result.state === "eligible" && payer && price !== null && BigInt(snapshot.balance) < price
-    ? "unfunded" : result.state;
+    ? "unfunded" as const : result.state;
   return {
     state,snapshot,checkedAt,expiresAt,
     conservativeValue:result.conservativeValue?.toString() ?? null,

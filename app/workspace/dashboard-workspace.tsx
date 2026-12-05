@@ -23,7 +23,8 @@ import { JarSettlement } from "./jar-settlement";
 import { MarketChart } from "./market-chart";
 import { useTreasuryOperations } from "./operations";
 import { OperationsCharts } from "./operations-charts";
-import { OperationsChat } from "./operations-chat";
+import { SettlementAgent } from "./settlement-agent";
+import type { SettlementPosition } from "../../lib/settlement-decision";
 import { RouteReview } from "./route-review";
 import { TreasuryAgent } from "./treasury-agent";
 import { TreasuryDetails } from "./treasury-design";
@@ -157,6 +158,11 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
     }
   }
 
+  function reviewSettlement(position:SettlementPosition) {
+    if (position.network!=="base") selectDeliveryJar(position.network==="arc" ? "arc-base" : "ethereum-base",position.sourceJar);
+    window.location.hash = position.href;
+  }
+
   const readStatus = operations.error
     ? <p role="status" className="setup-error desk-read-status">{operations.error} <button type="button" onClick={operations.refresh}>Retry</button></p>
     : !data ? <LoadingGlass label="Loading treasury activity…" /> : null;
@@ -211,11 +217,17 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
     <section className="desk-pane" id="agents" hidden={view !== "agents"}>
       <PageTitle title="Agents">Inspect a decision or ask Rex about your treasury.</PageTitle>
       <nav className="desk-agent-picks" aria-label="Choose an agent">
-        <a href="#buyer-review-title" aria-current={treasurySelected ? undefined : "page"}><ShoppingBasket size={15} />Basket buyer</a>
+        <a href="#agents" aria-current={anchor!=="buyer-review-title" && !treasurySelected ? "page" : undefined}>Settlement</a>
+        <a href="#buyer-review-title" aria-current={anchor==="buyer-review-title" ? "page" : undefined}><ShoppingBasket size={15} />Basket buyer</a>
         <a href="#treasury-agent-title" aria-current={treasurySelected ? "page" : undefined}><Activity size={15} />Treasury agent</a>
+        <a href="#delivery"><ReceiptText size={15} />Delivery tracker</a>
       </nav>
-      {operations.error && readStatus}
-      <div className="desk-agents-layout">
+      <div hidden={anchor==="buyer-review-title" || treasurySelected}>
+        <SettlementAgent key={proof.collector+proof.vault} owner={proof.collector} vault={proof.vault} claimable={data?.vault?.amount}
+          active={view==="agents" && anchor!=="buyer-review-title" && !treasurySelected}
+          chatAnchor={anchor==="operations-chat-title"} onReview={reviewSettlement} />
+      </div>
+      <div className="desk-agents-layout" hidden={anchor!=="buyer-review-title" && !treasurySelected}>
         <article className="desk-agent-hero">
           <div className="desk-rex-scene" aria-hidden="true" data-agent={treasurySelected ? "treasury" : "buyer"}><span /></div>
           <div className="desk-agent-intro" hidden={treasurySelected} data-motion-target>
@@ -227,7 +239,6 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
               canReview={canReviewClaim} onReview={reviewPayout} />
           </div>
         </article>
-        <OperationsChat owner={proof.collector} />
       </div>
     </section>
 

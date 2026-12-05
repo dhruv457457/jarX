@@ -1,0 +1,31 @@
+.agent { display: grid; gap: 18px; min-width: 0; }
+.metrics { display: grid; grid-template-columns: 1fr 1fr; margin: 0; border: 1px solid var(--treasury-rule); border-radius: 12px; background: var(--treasury-raised); }
+.metrics > div { padding: 18px 20px; min-width: 0; }
+.metrics > div + div { border-left: 1px solid var(--treasury-rule); }
+.metrics dd { margin: 5px 0; font-size: clamp(18px, 3vw, 30px); font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.metrics a, .actions button { display: inline-flex; gap: 7px; align-items: center; }
+.heading, .actions { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; }
+.heading { justify-content: space-between; }
+.heading h2 { margin: 0 0 3px; }
+.agent small, .costs dt, .metrics dt { color: var(--treasury-muted, #b9b1bf); }
+.body { display: grid; gap: 14px; align-items: start; min-width: 0; }
+.body[data-chat="true"] { grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); }
+.comparison { border: 1px solid var(--treasury-rule); border-radius: 12px; min-width: 0; overflow: hidden; background: var(--treasury-raised); }
+.comparison > p { padding: 15px 19px; margin: 0; }
+.positions { overflow-x: auto; }
+.positions table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; text-align: left; }
+.positions th, .positions td { padding: 10px 12px; border-bottom: 1px solid var(--treasury-rule); white-space: nowrap; }
+.positions thead { font-size: 12px; color: var(--treasury-muted, #b9b1bf); }
+.positions button { font: inherit; padding: 0; cursor: pointer; border: 0; background: transparent; color: inherit; text-align: left; }
+.positions button small { display: block; font-weight: 400; }
+.positions tr[data-selected="true"] { background: rgb(185 157 236 / 10%); }
+.state { display: inline-block; padding: 3px 7px; border: 1px solid var(--treasury-rule); border-radius: 5px; }
+.state[data-state="review"] { color: #bbebc5; }
+.state[data-state="waiting"] { color: #efd2a1; }
+.details { padding: 17px 19px; }
+.details h3, .details p { margin: 0 0 8px; }
+.costs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 17px; font-variant-numeric: tabular-nums; }
+.costs dd { margin: 3px 0; overflow-wrap: anywhere; }
+.wait { padding-block: 8px; border-top: 1px solid var(--treasury-rule); }
+@media (max-width: 1000px) { .body[data-chat="true"] { grid-template-columns: minmax(0,1fr); } }
+@media (max-width: 510px) { .metrics > div, .details { padding: 12px; } }

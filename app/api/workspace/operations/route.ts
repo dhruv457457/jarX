@@ -41,7 +41,8 @@ export async function POST(request: NextRequest) {
       const unavailable = await runOperationsChecks(job.proof,true);
       return json({unavailable,operations:await readDashboard(job.proof)});
     }
-    return json({answer:await answerOperations(question,body.prior,await readOperations(job.proof))});
+    const proof = job.proof;
+    return json({answer:await answerOperations(question,body.prior,proof,()=>readOperations(proof),body.position)});
   } catch {
     return json({error:"JarX couldn’t complete the request. Try again."},503);
   }

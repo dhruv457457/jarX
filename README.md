@@ -120,6 +120,8 @@ Open **Agent activity → Review routes and unexpected assets** to check Ethereu
 
 The [settlement agent build plan](./AGENT_BUILD_PLAN.md) defines the coordinator, collector permissions, Ask Rex and the three release milestones. The [earlier agent audit](./AGENT_REVIEW.md) records the original findings and comparisons with prior Uniswap prize winners.
 
+Open **Agents → Settlement → Check routes** to save a comparison for the Base basket, Ethereum conversion, and Ethereum or Arc USDC delivery. Each row shows estimated vault credit, costs, quote freshness and the reason to wait or review. Ask Rex about a decision or follow up with a network name. Route reviews connect to the existing wallet flows. Apply the database migrations before starting the updated app.
+
 Open **Available to claim → Treasury agent → Set payout rule**. Save a minimum vault balance, a maximum amount per claim, and a percentage limit on estimated network costs. Select **Check payout rule**. A qualifying balance offers **Review agent’s claim**, which refreshes the recommendation before opening the owner’s existing 1Shot claim flow. Confirm the exact fee in 1Shot. The estimate covers the Base network cost of the direct vault call. The payout rule is advisory for this path and the owner signs to withdraw to their own wallet.
 
 Run `npm run treasury:watch` alongside the app to check enabled rules approximately every five minutes, or on the next pass after JarX records a payout receipt. The worker needs the workspace database and Base Sepolia RPC. It uses no signing key or model calls. Rule changes clear the previous recommendation. **Pause monitoring** stops future checks by the worker.

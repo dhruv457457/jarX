@@ -1,89 +1,163 @@
-import { createHash } from "node:crypto";
-import { formatEther } from "viem";
+import { formatUnits, parseUnits, type Address } from "viem";
 import { readMarketHistory, type MarketAsset } from "./market";
 import { deliveryRoutes } from "./delivery-types";
 import { usdcLabel, type Operations } from "./operations";
-import { swapVenue } from "./swap-types";
-import { reserveChatCall } from "./workspace-store";
+import { feeAsset, swapVenue } from "./swap-types";
+import { compareSettlement, previewSettlementAmount } from "./settlement-coordinator";
+import { settlementNetworks, settlementReason, settlementState, type SettlementNetwork } from "./settlement-decision";
+import type { TreasuryProof } from "./treasury-types";
+import { deliveryHistory, reserveChatCall, settlementComparison } from "./workspace-store";
 
-const topics = ["summary","fees","basket","payout","delivery","market"] as const;
+const topics = ["summary","settlement","fees","basket","payout","delivery","market","unclear"] as const;
 export type Topic = typeof topics[number];
+type ChatContext = {topic:Topic;network?:SettlementNetwork;position?:string;period?:number;asset?:MarketAsset;amount?:string};
 type Answer = { topic: Topic; text: string; links: {label:string; href:string}[] };
-export type ChatAnswer = Answer & { routedBy: "openrouter" | "workspace" };
+export type ChatAnswer = Answer & { context:ChatContext; source?:"Settlement comparison"|"Treasury records"|"Market data";
+  position?:string; decisionId?:string; checkedAt?:number };
 const asTopic = (value: unknown) => topics.find(topic=>topic===value);
+const networks = Object.keys(settlementNetworks) as SettlementNetwork[];
+const asNetwork = (value:unknown) => networks.find(network=>network===value);
+const marketAsset = (question:string) => /\beurc\b|\beuro coin\b/i.test(question) ? "EURC"
+  : /\busdc\b|\busd coin\b/i.test(question) ? "USDC" : /\b(eth|ether|ethereum|weth)\b/i.test(question) ? "ETH" : undefined;
 
 const keywordTopics: [Topic, RegExp][] = [
   ["summary",/\b(summary|overview|recap|report)\b|what (happened|changed)/i],
-  ["delivery",/\b(bridge|delivery|mint|attestation|transfer|destination)\b/i],
+  ["delivery",/\b(receipt|status|arrive|attestation|minted|where)\b.*\b(delivery|transfer|bridge)\b|\b(delivery|transfer|bridge)\b.*\b(receipt|status|arrive|attestation|minted)\b|\bmy delivery\b/i],
+  ["settlement",/\b(compare|settle|settlement|consolidate|convert|bridge|send|deliver|hold|worth)\b/i],
   ["payout",/\b(claim|withdraw|payout|claimable|rule)\b|available to/i],
   ["market",/\b(market|trading)\b|\b(price|priced|prices|chart)\b.*\b(eth|ether|weth|usdc|eurc)\b|\b(eth|ether|weth|usdc|eurc)\b.*\b(price|prices)\b/i],
   ["basket",/\b(basket|buyer|buy|sell|sale|price|resale)\b/i],
-  ["fees",/\b(swap|fees?|earnings|weth|arc|chart)\b/i],
+  ["fees",/\b(swap|fees?|earnings)\b/i],
 ];
 
-const modelTopics = new Map<string,Topic>();
-const topicSchema = {
-  type:"json_schema",
-  json_schema:{
-    name:"treasury_topic",strict:true,
-    schema:{type:"object",properties:{topic:{type:"string",enum:topics}},required:["topic"],additionalProperties:false},
-  },
-} as const;
-
-async function classify(question:string) {
+async function inferIntent(owner:Address,question:string,context:ChatContext | undefined) {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (process.env.JARX_LLM_ENABLED !== "true" || !apiKey) return undefined;
-  const sanitized = question.replace(/0x[\da-f]{40,}/gi,"[address or hash]");
-  const normalized = createHash("sha256").update(sanitized.toLowerCase()).digest("hex");
-  const cached = modelTopics.get(normalized);
-  if (cached) return cached;
   const dailyLimit = Number(process.env.JARX_LLM_DAILY_CALL_LIMIT ?? "10");
   if (!Number.isInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > 10) return undefined;
   try {
-    if (!await reserveChatCall(dailyLimit)) return undefined;
+    if (!await reserveChatCall(owner,dailyLimit)) return undefined;
     const response = await fetch("https://openrouter.ai/api/v1/chat/completions",{
       method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},
       body:JSON.stringify({
-        model:"openrouter/free",max_tokens:220,provider:{require_parameters:true},response_format:topicSchema,
+        model:"openrouter/free",max_tokens:160,provider:{require_parameters:true},response_format:{
+          type:"json_schema",json_schema:{name:"rex_read_intent",strict:true,schema:{type:"object",additionalProperties:false,
+            required:["topic","network"],properties:{topic:{type:"string",enum:topics},network:{type:"string",enum:["all",...networks]}}}},
+        },
         messages:[
-          {role:"system",content:"Classify a JarX treasury question. Choose summary for an overview, fees for fee records, basket for jar sales, payout for claims, delivery for bridge transfers, market for historical token prices. Choose summary for unrelated requests."},
-          {role:"user",content:sanitized},
+          {role:"system",content:"Resolve the question to a JarX read tool. settlement compares waiting, selling a fee basket, or delivering USDC to Base. delivery tracks an existing transfer. payout checks claimable funds. basket explains the Base buyer. fees reports recorded fees. market reads historical prices. summary requires a request for an overview. Choose unclear for unrelated or ambiguous requests. Preserve the prior network or topic for short follow-ups when appropriate. Use all for a cross-network request. Return only the allowed JSON fields. Never authorize a trade or change a permission."},
+          {role:"user",content:JSON.stringify({question:question.replace(/0x[\da-f]{40,}/gi,"[address or hash]"),
+            prior:context ? {topic:context.topic,network:context.network} : null})},
         ],
       }),signal:AbortSignal.timeout(9000),
     });
     if (!response.ok) return undefined;
     const result = await response.json();
     const content = result.choices?.[0]?.message?.content;
-    const topic = typeof content === "string" ? asTopic(JSON.parse(content)?.topic) : undefined;
-    if (topic) {
-      if (modelTopics.size >= 64) modelTopics.clear();
-      modelTopics.set(normalized,topic);
-    }
-    return topic;
+    if (typeof content !== "string") return undefined;
+    const intent = JSON.parse(content);
+    const topic = asTopic(intent?.topic);
+    return topic ? {topic,network:asNetwork(intent?.network)} : undefined;
   } catch {
     return undefined;
   }
 }
 
-export async function answerOperations(question: string, prior: unknown, operations: Operations): Promise<ChatAnswer> {
-  const matched = keywordTopics.find(([,pattern])=>pattern.test(question))?.[0];
-  const followup = /^(and\b|why\b|what about\b|how much\b|when\b)/i.test(question) ? asTopic(prior) : undefined;
-  const aiTopic = !matched && followup ? undefined : await classify(question);
-  return {...await readAnswer(matched ?? aiTopic ?? followup ?? "summary",question,operations),
-    routedBy:aiTopic && (!matched || matched === aiTopic) ? "openrouter" : "workspace"};
+function readContext(value: unknown): ChatContext | undefined {
+  if (typeof value !== "object" || value===null) return undefined;
+  const {topic,network,position,period,asset,amount} = value as Record<string,unknown>;
+  const safeTopic = asTopic(topic);
+  if (!safeTopic) return undefined;
+  return {topic:safeTopic,network:asNetwork(network),
+    position:typeof position==="string" && /^[a-z0-9-]{1,60}$/.test(position) ? position : undefined,
+    period:period===0 || period===1 || period===7 || period===30 ? period : undefined,
+    asset:asset==="ETH" || asset==="USDC" || asset==="EURC" ? asset : undefined,
+    amount:typeof amount==="string" && /^\d{1,9}(?:\.\d{1,6})?$/.test(amount) ? amount : undefined};
 }
 
-async function readAnswer(topic:Topic,question:string,operations:Operations): Promise<Answer> {
+export async function answerOperations(question:string,prior:unknown,proof:TreasuryProof,read:()=>Promise<Operations>,selected?:unknown):Promise<ChatAnswer> {
+  const previous = readContext(prior);
+  const greeting = /^(hi|hello|hey|howdy)([\s!.,?]*)$/i.test(question);
+  if (greeting) return {topic:"unclear",context:previous ?? {topic:"unclear"},links:[],
+    text:"Hi. Want to check what you can claim or compare settlement routes?"};
+  const chosenNetwork = /\barc\b/i.test(question) ? "arc" : /\b(ethereum|sepolia eth)\b/i.test(question)
+    ? "ethereum" : /\bbase\b/i.test(question) ? "base" : undefined;
+  const execute = /^(please )?(run|execute|do|approve)( it| this| that)?[.!?]*$/i.test(question);
+  const followup = execute || /^(and\b|what about\b|what if\b|the wallet\b|the jar\b|why[.!?]*$|how much[.!?]*$|when[.!?]*$)/i.test(question);
+  const matched = keywordTopics.find(([,pattern])=>pattern.test(question))?.[0];
+  const inherits = followup && previous && previous.topic!=="unclear";
+  const inherited = inherits ? (chosenNetwork && previous.topic==="basket" && chosenNetwork!=="base" ? "settlement" : previous.topic) : undefined;
+  const explicit = execute ? "settlement" : inherited ?? matched ?? (chosenNetwork ? "settlement" : undefined);
+  const intent = explicit ? undefined : await inferIntent(proof.collector,question,previous);
+  const topic = explicit ?? intent?.topic ?? "unclear";
+  const network = chosenNetwork ?? (inherits ? previous.network : undefined) ?? intent?.network;
+  const context:ChatContext = {topic,network,position:inherits && (!chosenNetwork || chosenNetwork===previous.network) ? previous.position : undefined,
+    period:/\byesterday\b/i.test(question) ? 0 : /\btoday\b/i.test(question) ? 1 : /\bmonth\b|\b30 days\b/i.test(question) ? 30 : /\bweek\b|\b7 days\b/i.test(question)
+      ? 7 : inherits ? previous.period : undefined,
+    asset:marketAsset(question) ?? (inherits ? previous.asset : undefined)};
+
+  if (execute && previous?.topic==="payout") {
+    return {topic:"payout",context:previous,text:"Open your payout vault to review an owner-signed claim.",
+      links:[{label:"Review claim",href:"#vault-balance-title"}]};
+  }
+  if (topic==="unclear") return {topic,context,links:[],text:"I can check fee receipts, compare settlement routes, or show what’s claimable. Which would you like?"};
+  if (topic==="settlement" || topic==="basket") {
+    if (context.period===0) {
+      const fees = await readAnswer({...context,topic:"fees"},await read());
+      return {...fees,topic,context,source:"Treasury records",text:`Yesterday’s executable quotes are unavailable. ${fees.text}`};
+    }
+    const saved = await settlementComparison(proof.collector,proof.vault);
+    const decision = execute || !saved ? await compareSettlement(proof) : saved;
+    if (decision) {
+      const networkPositions = topic==="basket" ? decision.positions.filter(position=>position.id==="base-basket")
+        : decision.positions.filter(position=>!network || position.network===network);
+      const custody = /\b(connected wallet|the wallet|my wallet)\b/i.test(question) ? "wallet"
+        : /\b(owned (fee )?jar|the jar|my jar)\b/i.test(question) ? "jar" : null;
+      const relevant = custody ? networkPositions.filter(position=>position.wallet===(custody==="wallet")) : networkPositions;
+      const explicitSelection = !chosenNetwork && typeof selected==="string" && /\b(this (jar|position|route)|selected)\b/i.test(question) ? selected : undefined;
+      const position = relevant.find(row=>row.id===(explicitSelection ?? context.position)) ?? (relevant.length===1 ? relevant[0] : undefined);
+      const detailLink = {label:"Open settlement comparison",href:"#settlement-comparison"};
+      const metadata = {topic,context,source:"Settlement comparison" as const,decisionId:decision.id,checkedAt:decision.checkedAt};
+      if (!position) {
+        const amounts = relevant.map(row=>`${settlementNetworks[row.network]} ${row.asset} (${row.holding.toLowerCase()}) · ${settlementState(row)}`);
+        return {...metadata,links:[detailLink],text:execute
+          ? "Choose the exact position in the comparison before opening a wallet review."
+          : amounts.length ? "Here’s where the routes stand. "+amounts.join(". ")+". Which position should I explain?"
+          : "There’s no supported settlement position for that network."};
+      }
+      const proposed = /\b(?:send|convert|deliver|bridge|settle)\s+(\d{1,9}(?:\.\d{1,6})?)(?!\d|[.,]\d)/i.exec(question)?.[1]
+        ?? (execute && previous?.position===position.id ? previous.amount : undefined);
+      const quote = proposed ? await previewSettlementAmount(proof,position,parseUnits(proposed,position.decimals),decision.costBps) : position;
+      const links = [detailLink];
+      const nextContext = {...context,network:position.network,position:position.id,amount:proposed};
+      if (!quote) return {...metadata,context:nextContext,links,text:"Choose a positive amount within the available wallet balance to preview this route."};
+      const minimum = quote.minimum===null || quote.expiresAt!==null && Date.now()>=quote.expiresAt ? ""
+        : ` Minimum projected Base vault credit is ${usdcLabel(quote.minimum)}.`;
+      const buyer = quote.buyer?.resale != null && quote.buyer.price != null && settlementState(quote)!=="unavailable"
+        ? ` The buyer estimates ${usdcLabel(quote.buyer.resale)} in resale proceeds against a ${usdcLabel(quote.buyer.price)} price`+
+          (quote.buyer.gas===null ? "." : ` plus ${usdcLabel(quote.buyer.gas)} in network costs.`) : "";
+      return {...metadata,context:nextContext,position:position.id,links,text:
+        (proposed ? `For a preview of ${proposed} test ${position.asset}, `+
+          settlementReason(quote).replace(/^./,letter=>letter.toLowerCase()) : settlementReason(quote))+minimum+buyer+
+          (execute ? " Open this comparison to review the route before signing." : "")};
+    }
+  }
+  const answer = await readAnswer(context,await read(),proof.collector);
+  return {...answer,context,source:topic==="market" ? "Market data" : "Treasury records"};
+}
+
+async function readAnswer(context:ChatContext,operations:Operations,owner?:Address): Promise<Answer> {
+  const {topic,network} = context;
   const {snapshot,lastDelivery,pending,basket,payoutNext,basketNext,deliveryNext} = operations;
   const claimable = snapshot ? `Your Base vault holds ${usdcLabel(snapshot.vaultBalance)} available to claim.`
     : "The current Base vault balance is unavailable.";
 
   switch (topic) {
     case "market": {
-      const asset: MarketAsset = /\beurc\b|\beuro coin\b/i.test(question) ? "EURC" : /\busdc\b|\busd coin\b/i.test(question) ? "USDC" : "ETH";
+      const asset = context.asset ?? "ETH";
       const data = await readMarketHistory(asset).catch(()=>null);
       const latest = data?.points.at(-1);
-      const range = /\bmonth\b|\b30 days\b/i.test(question) ? 30 : 7;
+      const range = context.period===30 ? 30 : 7;
       const first = data?.points.find(point=>latest && point.day>latest.day-range);
       const change = first && latest && first.day<latest.day ? (latest.close/first.close-1)*100 : null;
       const text = latest && data
@@ -95,16 +169,17 @@ async function readAnswer(topic:Topic,question:string,operations:Operations): Pr
     case "fees": {
       const receipts = operations.latest.flatMap(receipt=>{
         const venue = receipt && swapVenue(receipt.chain);
-        return venue && receipt ? [{venue,receipt}] : [];
+        return venue && receipt && (!network || venue.network===settlementNetworks[network]) ? [{venue,receipt}] : [];
       });
-      const period = /\btoday\b/i.test(question) ? 1 : /\bweek\b|\b7 days\b/i.test(question) ? 7 : 30;
+      const period = context.period ?? 30;
       const text = receipts.map(({venue})=>{
-        const entries = operations.fees.filter(entry=>entry.chain===venue.chain && entry.day>operations.day-period);
+        const entries = operations.fees.filter(entry=>entry.chain===venue.chain &&
+          (period===0 ? entry.day===operations.day-1 : entry.day>operations.day-period));
         if (!entries.length) return "";
         const total = entries.reduce((sum,entry)=>sum+BigInt(entry.amount),0n);
-        return `${venue.network} recorded ${formatEther(total)} test ${venue.wrappedSymbol}.`;
+        return `${venue.network} recorded ${formatUnits(total,feeAsset(venue).decimals)} test ${venue.wrappedSymbol}.`;
       }).filter(Boolean).join(" ");
-      const window = period===1 ? "today (UTC)" : `the last ${period} UTC days`;
+      const window = period===0 ? "yesterday (UTC)" : period===1 ? "today (UTC)" : `the last ${period} UTC days`;
       return {topic,text:text ? `For ${window}, ${text}` : `No verified swap fees were recorded for ${window}.`,
         links:receipts.map(({venue,receipt})=>({label:venue.network+" latest receipt",href:venue.explorer+"/tx/"+receipt.hash}))};
     }
@@ -116,19 +191,26 @@ async function readAnswer(topic:Topic,question:string,operations:Operations): Pr
         basket?.gasCost != null ? `The last buyer check estimated ${usdcLabel(basket.gasCost)} in network costs.` : "",
       ].filter(Boolean).join(" "),links:[{label:"Open the fee basket",href:"#jar-settlement-title"}]};
     case "payout":
-      return {topic,text:claimable+" "+payoutNext,links:[{label:"Open payout controls",href:"#vault-balance-title"}]};
+      return {topic,text:network && network!=="base" ? `The payout vault is on Base Sepolia. ${claimable}` : claimable+" "+payoutNext,
+        links:[{label:"Open payout controls",href:"#vault-balance-title"}]};
     case "delivery": {
-      const transfer = pending ?? lastDelivery;
+      const selectedRoute = network==="arc" ? "arc-base" : network==="ethereum" ? "ethereum-base" : "base-ethereum";
+      const transfer = network && owner ? (await deliveryHistory(owner,undefined,selectedRoute))[0] : pending ?? lastDelivery;
       const route = deliveryRoutes[transfer?.route ?? "base-ethereum"];
-      return {topic,text:deliveryNext,links:transfer ? [
+      const text = !network ? deliveryNext : !transfer ? `No recent delivery from ${settlementNetworks[network]} was found.`
+        : transfer.received!==null && transfer.state==="delivered" ? `${usdcLabel(transfer.received)} reached ${route.destinationName}.`
+        : `The ${route.sourceName} delivery is ${transfer.state.replaceAll("_"," ")}.`;
+      return {topic,text,links:transfer ? [
         {label:route.sourceName+" source receipt",href:route.sourceExplorer+transfer.sourceHash},
         ...(transfer.destinationHash ? [{label:route.destinationName+" destination receipt",href:route.destinationExplorer+transfer.destinationHash}] : []),
       ] : []};
     }
     case "summary": {
       const count = operations.fees.reduce((total,entry)=>total+entry.count,0);
-      return {topic,text:`${claimable} JarX recorded ${count} fee receipts in the last 30 UTC days. ${basketNext} ${payoutNext} ${deliveryNext}`,
+      return {topic,text:`${claimable} JarX recorded ${count} fee receipts in the last 30 UTC days.`,
         links:[{label:"Open treasury activity",href:"#treasury-activity"}]};
     }
+    default:
+      return {topic,text:"Open the settlement comparison to check the latest routes.",links:[{label:"Open settlement comparison",href:"#settlement-comparison"}]};
   }
 }

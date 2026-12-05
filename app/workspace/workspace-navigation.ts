@@ -21,6 +21,7 @@ const viewAnchors: Record<string, WorkspaceView> = {
   "buyer-review-title": "agents",
   "treasury-agent-title": "agents",
   "operations-chat-title": "agents",
+  "settlement-comparison": "agents",
   "dashboard-transfers": "activity",
   "dashboard-receipts-title": "activity",
   "treasury-activity": "activity",
