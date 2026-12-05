@@ -3,6 +3,7 @@
 !package.json
 !package-lock.json
 !tsconfig.json
+!next.config.ts
 !app/
 !app/**
 !lib/
@@ -15,4 +16,9 @@
 !db/**
 !deployments/
 !deployments/base-sepolia.json
+!deployments/base-sepolia-recording.json
+!deployments/ethereum-sepolia-recording.json
+!deployments/ethereum-sepolia-jar-factory.json
+!deployments/arc-testnet-jar-factory.json
 !deployments/delivery-permission-base-sepolia.json
+!deployments/delivery-permission-ethereum-sepolia.json

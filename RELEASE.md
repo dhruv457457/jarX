@@ -1,5 +1,11 @@
 # JarX testnet release
 
+## Verified public Base basket and resale
+
+The project owner deposited 0.00025 test WETH into a dedicated project jar to exercise the buyer’s resale path. A separate project buyer paid 0.10 test USDC to the payout vault, then sold the acquired WETH for 0.812044 test USDC through the Base Sepolia Uniswap v3 pool. That sale amount is gross buyer proceeds. The project owner claimed the 0.10 test USDC and restored the jar’s previous sale price. [Seeded inventory](https://sepolia.basescan.org/tx/0x9ce884adcdb37ebe6cd0ea532bd7f0aa0d1af16df01bba0e7380a9d1769c7da9) · [Basket purchase and vault credit](https://sepolia.basescan.org/tx/0x011fa674431413d732b6d1db95c2cac147262d24bb198dc0b9460e1390e14652) · [Uniswap resale](https://sepolia.basescan.org/tx/0x6290658b743d13915177c50879b8f289088b0cf189531a261a2f0f2ea8e87f77) · [Owner claim](https://sepolia.basescan.org/tx/0xd2c7fc4eec325d7e064fc33ee152b6fe150a78450a65efb627362bd7dfe307d6)
+
+Use the [public swap-to-claim walkthrough](./README.md#send-a-swap-fee-to-your-jar) when showing fee collection from an app swap. Its source fee comes from the swap receipt. The project resale run above starts with seeded inventory.
+
 ## Run the web app and workers
 
 Use an always-on host with Docker Compose, a persistent PostgreSQL database, and a trusted HTTPS endpoint for the web app. The app binds to loopback. Point your HTTPS reverse proxy at that port and forward the public `Host` header and `X-Forwarded-Proto: https`. For the hosted release, use a stable public hostname.
@@ -13,9 +19,13 @@ Use an always-on host with Docker Compose, a persistent PostgreSQL database, and
    docker compose --env-file .env.deploy logs --tail=30 migrate web fees decisions receipts
    ```
 
-3. Check that migrations exited successfully, the web service is healthy, and the three workers are running. Open the public HTTPS URL and sign in with 1Shot. Open **Agent activity → Review routes and unexpected assets** and confirm the scan block advances over successive checks for a created treasury.
+3. Check that migrations exited successfully, the web service is healthy, and the three workers are running. Open the public HTTPS URL and sign in with 1Shot. Open **Agents → Settlement → Check routes** for the current decision. Open **Setup → Route diagnostics** and confirm the scan block advances across checks for a created treasury.
+
+To show project-funded swaps in the hosted app, set the required `JARX_RECORDING_*` environment variables for the chosen network and include its verified deployment manifest in the image. The web service receives these dedicated project keys because it manages the batch. Each worker gets only its own required credentials.
 
 The fee worker resumes from database checkpoints. The decision worker refreshes enabled treasury rules. The receipt worker follows known, verified source burns through Circle until JarX can confirm the destination mint, even with the browser closed. If the browser closes before the source burn is first verified, reopen it or paste the source transaction under **Recover a delivery**.
+
+A local production check started the web app, fee indexer and decision worker against an isolated database. The receipt worker independently verified a public Base-to-Ethereum transfer and restarted without creating a duplicate delivery record. Public HTTPS and an always-on host are still needed for the hosted walkthrough. [Verified source burn](https://sepolia.basescan.org/tx/0x1c39099e2ea6420389ede97bcc218af289bc596258090ccbd627d90ce4627805) · [Destination mint](https://sepolia.etherscan.io/tx/0x1fefbb9bf8043fd0dbd0b3fe2133ceaf3219ab962c0c9d54f7486b8142e0050f)
 
 To enable automatic Base Sepolia → Ethereum Sepolia delivery, set the separate funded Base Sepolia operator key that matches the deployment manifest. Enable the operator profile with `docker compose --env-file .env.deploy --profile operator up -d --build`. Owners still need to authorize a capped delivery grant on-chain. Passkey approvals and receipt tracking work with the default services.
 
