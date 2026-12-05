@@ -16,7 +16,12 @@ function requireBudget(decision: BuyerDecision, maxUsdc: bigint, gasCap: bigint,
   if (Math.floor(Date.now()/1000) > decision.expiresAt) throw new Error("The buyer quote expired. Run a fresh check.");
 }
 
-export async function buyBasket(proof: TreasuryProof, account: PrivateKeyAccount, limits: {maxUsdc:bigint; maxGas:bigint}) {
+export async function buyBasket(proof: TreasuryProof, account: PrivateKeyAccount, limits: {
+  maxUsdc:bigint; maxGas:bigint;
+  onlyUsdc?: boolean;
+  expectedNonce?: string;
+  onCredit?: (hash:Hex, amount:string) => Promise<void>;
+}) {
   if (proof.chainId !== baseTestId || isAddressEqual(proof.collector,account.address)) {
     throw new Error("Use a separate buyer wallet on Base Sepolia.");
   }
@@ -46,6 +51,7 @@ export async function buyBasket(proof: TreasuryProof, account: PrivateKeyAccount
         });
         if (verified.status !== "confirmed") throw new Error("Review the buyer receipt before retrying "+intent.hash+".");
         await recordPayout(proof.collector,"release",intent.hash,verified);
+        if (release.nonce === limits.expectedNonce) await limits.onCredit?.(intent.hash,verified.amount);
       }
       await store.clear();
       if (intent.release) {
@@ -100,7 +106,13 @@ export async function buyBasket(proof: TreasuryProof, account: PrivateKeyAccount
       return settleIntent(intent);
     }
 
-    let decision = await checkBuyer(proof,account.address);
+    let decision = await checkBuyer(proof,account.address,limits.onlyUsdc);
+    function reviewTerms() {
+      if (limits.expectedNonce !== undefined && decision.snapshot.nonce !== limits.expectedNonce) {
+        throw new Error("The basket nonce changed. Review the latest sale before resuming.");
+      }
+    }
+    reviewTerms();
     await saveBuyerReview(proof.collector,buyerReview(decision));
     requireBudget(decision,limits.maxUsdc,limits.maxGas,decision.settlementGasWei);
     if (await client.getBalance({address:account.address}) < BigInt(decision.settlementGasWei!)) {
@@ -110,7 +122,8 @@ export async function buyBasket(proof: TreasuryProof, account: PrivateKeyAccount
     if (decision.snapshot.allowance !== decision.snapshot.total) {
       gasRemaining -= BigInt(decision.approvalGasWei!);
       await submit("approve",decision);
-      decision = await checkBuyer(proof,account.address);
+      decision = await checkBuyer(proof,account.address,limits.onlyUsdc);
+      reviewTerms();
       await saveBuyerReview(proof.collector,buyerReview(decision));
     }
     requireBudget(decision,limits.maxUsdc,gasRemaining,decision.releaseGasWei);

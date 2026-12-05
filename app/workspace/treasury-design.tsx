@@ -89,28 +89,15 @@ export function SetupReview({ data, busy, walletOpen, onCreate, onSave, onCheck,
   </>;
 }
 
-export function CreatedTreasury({ proof, overview, children }: { proof: TreasuryProof; overview: ReactNode; children?: ReactNode }) {
+export function TreasuryDetails({ proof }: { proof: TreasuryProof }) {
   return <>
-    <div className="treasury-title confirmed-title">
-      <div><h1>Your treasury</h1><p>Collect fees across networks and manage your Base Sepolia payout vault.</p></div>
-      <strong className="treasury-confirmed">Deployment confirmed</strong>
-    </div>
-    <nav className="treasury-shortcuts" aria-label="Treasury shortcuts">
-      <a className="workspace-secondary" href="#source-workbench-title">Collect fees</a>
-      <a className="workspace-secondary" href="#vault-balance-title">Available to claim</a>
-      <a className="workspace-secondary" href="#treasury-agent-title">Treasury agent</a>
-      <a className="workspace-secondary" href="#delivery-title">Cross-chain delivery</a>
-      <a className="workspace-secondary" href="#buyer-review-title">Basket buyer</a>
-      <a className="workspace-secondary" href="#routing-title">Fee routing</a>
-    </nav>
-    {overview}
     <div className="treasury-layout">
       <section className="routing-panel" aria-labelledby="routing-title">
         <h2 id="routing-title">Set up fee routing</h2>
-        <p>Use this address as your app’s fee recipient on Base Sepolia. New fees will arrive after your app sends them.</p>
+        <p>Use this jar address as the fee recipient on Base Sepolia.</p>
         <code className="treasury-address">{proof.jar}</code>
         <CopyAddress key={proof.jar} label="Copy fee jar address" address={proof.jar} />
-        <a className="treasury-link" href="#source-workbench-title">Try a fee-paying swap ↓</a>
+        <a className="treasury-link" href="#source-workbench-title">Open swap demo →</a>
       </section>
       <section className="treasury-review" aria-labelledby="detail-title">
         <h2 id="detail-title">Treasury details</h2>
@@ -127,7 +114,6 @@ export function CreatedTreasury({ proof, overview, children }: { proof: Treasury
         </details>
       </section>
     </div>
-    {children}
   </>;
 }
 

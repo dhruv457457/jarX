@@ -1,13 +1,14 @@
 "use client";
 
+import { LoadingGlass } from "./loading-glass";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { formatEther, formatUnits, isAddressEqual, isHash, type Address, type Hex } from "viem";
 import type { TreasuryProof } from "../../lib/treasury-types";
 import { basketCall, basketTerms } from "../../lib/release-types";
 import { useWallet } from "../wallet";
-import { BuyerReview } from "./buyer-review";
 import { BasketPrice } from "./basket-price";
 import Link from "next/link";
+import { NetworkMark, TokenMark } from "./workspace-assets";
 
 type Snapshot = {
   block: string;
@@ -99,7 +100,7 @@ export function JarSettlement({ proof, refresh, onRelease, buyer }: {
         }
         setRelease({hash:pending!,message:result.status === "confirmed"
           ? buyer ? `Basket payment of ${usdc(result.amount)} confirmed. Check the receipt for the tokens you received.`
-            : `${usdc(result.amount)} reached your vault. You can now claim it below.`
+            : `${usdc(result.amount)} reached your vault. It is available to claim in Overview.`
           : "The transaction did not pay the vault. Check its receipt before retrying."});
         setPending(null);
         setReviewing(false);
@@ -209,42 +210,42 @@ export function JarSettlement({ proof, refresh, onRelease, buyer }: {
   const canReview = data?.total != null && (data.weth !== "0" || data.usdc !== "0");
   const needsApproval = data?.total != null && BigInt(data.allowance) < BigInt(data.total);
   return <section id="jar-settlement" className="treasury-panel jar-settlement" aria-labelledby="jar-settlement-title">
-    <div className="vault-head">
-      <div><h2 id="jar-settlement-title">{buyer ? "Buy fee basket" : "In your fee jar"}</h2>
-        <p>{buyer ? "Pay the listed price on Base Sepolia to receive the WETH and USDC in the seller’s basket."
-          : "Offer the Base Sepolia jar’s WETH and USDC for one USDC payment to your vault. Your jar keeps receiving new fees."}</p>
-      </div>
+    <div className="desk-basket-head">
+      <div><NetworkMark index={0} /><h2 id="jar-settlement-title">{buyer ? "Buy fee basket" : "Base fee basket"}</h2></div>
       <button type="button" className="workspace-secondary" disabled={loading}
         onClick={()=>setReload(count=>count+1)}>{loading ? "Checking jar…" : "Refresh jar"}</button>
     </div>
     {error && <p role="alert" className="setup-error">{error}</p>}
-    {data && !loading && <div className="jar-summary">
-      <dl className="treasury-facts">
-        <div><dt>WETH in the jar</dt><dd>{formatEther(BigInt(data.weth))} test WETH</dd></div>
-        <div><dt>USDC in the jar</dt><dd>{usdc(data.usdc)}</dd></div>
-        <div><dt>Estimated jar value if swapped</dt><dd>{data.estimate === null ? "Quote unavailable" : `≈ ${usdc(data.estimate)}`}</dd></div>
-      </dl>
-      <div>
-        <dl className="treasury-facts">
-          {!buyer && <div><dt>Available to claim from your payout vault</dt><dd><a className="treasury-link" href="#vault-balance-title">{usdc(data.vaultBalance)}</a></dd></div>}
-          <div><dt>Basket price for the buyer</dt><dd>{data.total === null ? "Terms need review" : usdc(data.total)}</dd></div>
-          <div><dt>Vault receives per release</dt><dd>{data.payout === null ? "Terms need review" : usdc(data.payout)}</dd></div>
+    {loading && !data && <LoadingGlass label="Reading basket terms…" />}
+    {data && <div className="desk-basket-sheet" aria-busy={loading}>
+      <div className="desk-basket-inventory">
+        <h3>Assets in the jar</h3>
+        <dl className="desk-inventory">
+          <div><dt><TokenMark symbol="WETH" size={30} /> Wrapped Ether</dt><dd>{formatEther(BigInt(data.weth))} WETH</dd></div>
+          <div><dt><TokenMark symbol="USDC" size={30} /> USD Coin</dt><dd>{formatUnits(BigInt(data.usdc),6)} USDC</dd></div>
         </dl>
-        <p>{belowPrice ? "The basket currently costs more than the estimated value of the fees inside it." :
-          data.total === null ? "Check the current releaser or payout configuration before relying on these terms." :
-            buyer ? "The listed WETH and USDC balances can change before the sale confirms."
-              : "Your vault balance updates when a buyer payment confirms."}</p>
-        <p className="vault-block">Base Sepolia block {data.block}</p>
+        <p className="desk-estimate">Estimated resale value <strong>{data.estimate === null ? "Quote unavailable" : usdc(data.estimate)}</strong></p>
+        <small className="vault-block">Base Sepolia · Block {data.block}</small>
+      </div>
+      <div className="desk-basket-terms">
+        <h3>Sale terms</h3>
+        <dl className="treasury-facts">
+          <div><dt>Buyer pays</dt><dd>{data.total === null ? "Terms need review" : usdc(data.total)}</dd></div>
+          <div><dt>Vault receives</dt><dd>{data.payout === null ? "Terms need review" : usdc(data.payout)}</dd></div>
+          {!buyer && <div><dt>Available to claim</dt><dd><a className="treasury-link" href="#vault-balance-title">{usdc(data.vaultBalance)}</a></dd></div>}
+        </dl>
+        {belowPrice && canReview && <p className="desk-price-note">The asking price exceeds the estimated resale value.</p>}
+        {buyer && <p>Balances can change before the sale confirms.</p>}
+        {!buyer && data.nonce != null && data.maxAssets != null && data.payout != null &&
+          <BasketPrice proof={proof} nonce={data.nonce} maxAssets={data.maxAssets} current={data.payout} onConfirmed={onRelease} />}
       </div>
     </div>}
-    {!buyer && <><h3>Sell fee basket</h3>
-      <Link className="treasury-link" href={"/workspace?basket="+proof.collector}>Open shareable purchase page →</Link>
-      {data?.nonce != null && data.maxAssets != null && data.payout != null &&
-        <BasketPrice proof={proof} nonce={data.nonce} maxAssets={data.maxAssets} current={data.payout} onConfirmed={onRelease} />}
-      <BuyerReview owner={owner} currentPrice={data?.total ?? null} refresh={refresh} />
-    </>}
+    {!buyer && <div className="desk-basket-links">
+      <Link className="workspace-secondary" href={"/workspace?basket="+proof.collector}>Open shareable purchase page ↗</Link>
+      <a className="desk-inline-action" href="#buyer-review-title">Review buyer decision →</a>
+    </div>}
     {buyer && data?.total != null && !canReview && <p>No WETH or USDC is available in this basket yet.</p>}
-    {canReview && !loading && !pending && <div className="treasury-action">
+    {buyer && canReview && !loading && !pending && <div className="treasury-action">
       {!reviewing ? <button type="button" className="workspace-secondary" onClick={()=>{setReviewing(true);setRelease(null);}}>Review basket purchase</button>
         : <>
           <p>Your wallet pays {usdc(data.total!)} plus network fees and receives the WETH and USDC listed above. The vault receives {usdc(data.payout!)}.</p>
@@ -260,15 +261,15 @@ export function JarSettlement({ proof, refresh, onRelease, buyer }: {
     {release && <p role="status">{release.message} {release.hash &&
       <a className="treasury-link" href={explorer+release.hash} target="_blank" rel="noreferrer">View receipt ↗</a>}
     </p>}
-    {!buyer && data && <div className="swap-activity payout-activity">
-      <h3>Payout activity</h3>
+    {!buyer && data && <details className="contract-details"><summary>Payout history</summary>
+      <div className="swap-activity payout-activity">
       <p>{data.receipts.length === 0 ? "No payout receipts recorded yet." :
         data.claimed === "0" ? "No withdrawals recorded yet." : `Withdrawn · ${usdc(data.claimed)}`}</p>
       {data.receipts.length > 0 && <ul>{data.receipts.map(receipt=><li key={receipt.kind+receipt.hash}>
         <span>{receipt.kind === "release" ? "Buyer payment" : "Owner claim"} · {usdc(receipt.amount)}</span>
         <a className="treasury-link" href={explorer+receipt.hash} target="_blank" rel="noreferrer">View receipt ↗</a>
       </li>)}</ul>}
-    </div>}
+    </div></details>}
     {!buyer && <details className="contract-details">
       <summary>Check a release receipt</summary>
       <form className="swap-recovery" onSubmit={checkRelease}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingGlass } from "./loading-glass";
 import {useEffect,useState} from "react";
 import type {Address} from "viem";
 import type {routeReview} from "../../lib/route-review";
@@ -23,21 +24,18 @@ export function RouteReview({owner}:{owner:Address}) {
   },[owner,opened,attempt]);
 
   return <details className="contract-details" onToggle={event=>setOpened(event.currentTarget.open)}>
-    <summary>Review routes and unexpected assets</summary>
+    <summary>Route diagnostics</summary>
     <div className="payout-activity">
       <button type="button" className="workspace-secondary"
         onClick={()=>{setData(null);setError("");setAttempt(value=>value+1);}}>Refresh route review</button>
       {error && <p role="alert">{error}</p>}
-      {!data && !error && <p role="status">Checking network balances and costs…</p>}
+      {!data && !error && <LoadingGlass label="Checking routes…" />}
       {data && <>
         <ul className="operations-stages">{data.routes.map(route=><li key={route.href}>
-          <a href={route.href} onClick={()=>{
-            const target=document.querySelector(route.href)?.closest("details");
-            if (target) target.open=true;
-          }}>{route.name}</a>
+          <a href={route.href}>{route.name}</a>
           <p><strong>{route.state}.</strong> {route.detail}</p>
         </li>)}</ul>
-        <h4>Review Jar</h4>
+        <h4>Unpriced assets</h4>
         {data.review.length ? <ul>{data.review.map(item=><li key={item.chain+item.destination+item.token}>
           <a href={item.href} className="treasury-link" target="_blank" rel="noreferrer">{item.network} · <code>{item.token}</code></a>
           <p>{item.reason}</p>

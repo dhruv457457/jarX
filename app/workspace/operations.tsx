@@ -3,15 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { Address } from "viem";
 import type { Dashboard } from "../../lib/dashboard";
-import { DashboardOverview } from "./dashboard";
-import { OperationsCharts } from "./operations-charts";
-import { OperationsChat } from "./operations-chat";
-import { MarketChart } from "./market-chart";
-import { RouteReview } from "./route-review";
 
 const endpoint = "/api/workspace/operations";
 
-export function TreasuryOperations({owner,revision,onChecked}:{owner:Address;revision:number;onChecked:()=>void}) {
+export function useTreasuryOperations({owner,revision,onChecked}:{owner:Address;revision:number;onChecked:()=>void}) {
   const [data,setData] = useState<Dashboard|null>(null);
   const [error,setError] = useState("");
   const [status,setStatus] = useState("");
@@ -71,34 +66,5 @@ export function TreasuryOperations({owner,revision,onChecked}:{owner:Address;rev
     }
   }
 
-  return <section className="treasury-operations" aria-labelledby="treasury-activity">
-    <div className="operations-heading">
-      <h2 id="treasury-activity">Treasury activity</h2>
-      <OperationsChat owner={owner} />
-    </div>
-    {error && <p role="alert" className="setup-error">{error} <button type="button"
-      onClick={()=>setRetry(value=>value+1)}>Retry</button></p>}
-    {!data && !error && <p role="status">Loading verified treasury activity…</p>}
-    {data && <>
-      <DashboardOverview data={data} stale={Boolean(error)} />
-      <OperationsCharts operations={data} />
-      <section className="treasury-panel operations-agents" aria-labelledby="operations-agents-title">
-        <div className="operations-heading">
-          <h3 id="operations-agents-title">Agent activity</h3>
-          <button type="button" className="workspace-secondary" disabled={checking}
-            onClick={()=>void check()}>{checking ? "Checking treasury…" : "Run treasury checks"}</button>
-        </div>
-        {status && <p role="status">{status}</p>}
-        <ol className="operations-stages">
-          <li><a href="#source-workbench-title">Fee collection</a>
-            <p>{data.latest.filter(Boolean).length} of 3 sources have verified fee receipts.</p></li>
-          <li><a href="#buyer-review-title">Basket buyer</a><p>{data.basketNext}</p></li>
-          <li><a href="#treasury-agent-title">Payout rule</a><p>{data.payoutNext}</p></li>
-          <li><a href="#delivery-title">Delivery tracker</a><p>{data.deliveryNext}</p></li>
-        </ol>
-        <RouteReview owner={owner} />
-      </section>
-    </>}
-    <MarketChart />
-  </section>;
+  return { data, error, status, checking, check, refresh: () => setRetry(value=>value+1) };
 }

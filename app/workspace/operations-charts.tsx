@@ -3,14 +3,18 @@
 import { useState } from "react";
 import { formatEther, formatUnits } from "viem";
 import { swapVenues } from "../../lib/swap-types";
+import { NetworkMark, networkNames, TokenMark } from "./workspace-assets";
 import type { Operations } from "../../lib/operations";
+import type { Dashboard } from "../../lib/dashboard";
 
 const date = new Intl.DateTimeFormat("en",{month:"short",day:"numeric",timeZone:"UTC"});
 const dayLabel = (day:number) => date.format(new Date(day*86_400_000));
 
-export function OperationsCharts({operations}:{operations:Operations}) {
+export function OperationsCharts({ operations, network, onNetwork }: {
+  operations: Dashboard; network: number; onNetwork: (network: number) => void;
+}) {
   const [range,setRange] = useState(7);
-  const [chain,setChain] = useState<number>(swapVenues[0].chain);
+  const chain = swapVenues[network].chain;
   const [selected,setSelected] = useState<number|null>(null);
   const venue = swapVenues.find(item=>item.chain===chain) ?? swapVenues[0];
   const end = operations.day;
@@ -26,12 +30,29 @@ export function OperationsCharts({operations}:{operations:Operations}) {
   const point = days.find(row=>row.day===selected) ?? [...days].reverse().find(row=>row.count>0) ?? days.at(-1)!;
   const asset = "test "+venue.wrappedSymbol;
 
-  return <div className="operations-charts">
+  const receipts = operations.latest.filter(receipt => receipt?.chain === chain);
+  const balance = operations.balances.find(item => item.chain === chain);
+  return <div className="desk-network-workbench">
+    <div className="desk-control-row"><h2>{networkNames[network]} holdings</h2>
+      <a className="workspace-secondary" href={network === 0 ? "#jar-settlement" : network === 1 ? "#ethereum-to-base" : "#arc-to-base"}>
+        {network === 0 ? "Review basket" : "Review delivery"} ↗
+      </a>
+    </div>
+    <div className="operations-charts">
+    {network === 0 ? <BasketComposition snapshot={operations.snapshot} /> :
+      <section className="treasury-panel composition">
+        <h3>{networkNames[network]} balances</h3>
+        <p>{network === 1 ? "Convert wallet WETH before delivering USDC." : "Wallet USDC can be delivered directly to Base."}</p>
+        <dl className="treasury-facts">
+          {balance?.assets?.map(asset => <div key={asset.symbol}><dt><TokenMark symbol={asset.symbol} size={22} /> {asset.symbol}</dt>
+            <dd>{formatUnits(BigInt(asset.amount),asset.decimals)}</dd></div>) ?? <div><dt>Balance</dt><dd>Unavailable</dd></div>}
+        </dl>
+      </section>}
     <section className="treasury-panel fee-chart" aria-labelledby="fee-chart-title">
       <div className="operations-chart-head">
         <div><h3 id="fee-chart-title">Fees collected</h3><p>Verified swap fees by day · UTC</p></div>
         <label className="operations-network">Fee network
-          <select value={chain} onChange={event=>{setChain(Number(event.target.value));setSelected(null);}}>
+          <select value={chain} onChange={event=>{onNetwork(swapVenues.findIndex(item => item.chain === Number(event.target.value)));setSelected(null);}}>
             {swapVenues.map(item=><option key={item.chain} value={item.chain}>{item.network}</option>)}
           </select>
         </label>
@@ -56,7 +77,14 @@ export function OperationsCharts({operations}:{operations:Operations}) {
         <div className="operations-axis"><span>{dayLabel(start)}</span><span>{dayLabel(end)}</span></div>
       </> : <p className="operations-empty">No verified fees in this period on {venue.network}.</p>}
     </section>
-    <BasketComposition snapshot={operations.snapshot} />
+    </div>
+    <div className="desk-control-row desk-source-receipts"><h2>Source receipts</h2><small><NetworkMark index={network} /> {networkNames[network]}</small></div>
+    <div className="treasury-panel desk-source-ledger">
+      {receipts.length ? receipts.map(receipt => receipt && <a key={receipt.hash} className="desk-receipt-row"
+        href={venue.explorer + "/tx/" + receipt.hash} target="_blank" rel="noreferrer">
+        <span><TokenMark symbol={venue.wrappedSymbol} /> Swap fee</span><strong>{formatEther(BigInt(receipt.fee))} {venue.wrappedSymbol} ↗</strong>
+      </a>) : <p>No verified fees on this network yet.</p>}
+    </div>
   </div>;
 }
 
@@ -74,10 +102,10 @@ function BasketComposition({snapshot}:{snapshot:Operations["snapshot"]}) {
         <span><strong>{formatUnits(estimate!,6)}</strong><small>test USDC</small></span>
       </div>}
       {snapshot ? <dl className="composition-balances">
-        <div><dt><i className="composition-weth" />Wrapped Ether <small>Test WETH</small></dt>
+        <div><dt><TokenMark symbol="WETH" size={20} /> Wrapped Ether <small>Test WETH</small></dt>
           <dd>{formatEther(weth)} WETH
             {estimate !== null && weth > 0n && <small>≈ {formatUnits(estimate-usdc,6)} test USDC</small>}</dd></div>
-        <div><dt><i className="composition-usdc" />USD Coin <small>Test USDC</small></dt>
+        <div><dt><TokenMark symbol="USDC" size={20} /> USD Coin <small>Test USDC</small></dt>
           <dd>{formatUnits(usdc,6)} USDC</dd></div>
       </dl> : <p>Base jar balance unavailable.</p>}
     </div>

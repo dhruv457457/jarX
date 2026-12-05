@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingGlass } from "./loading-glass";
 import {useEffect,useState,type FormEvent} from "react";
 import {formatUnits,type Address} from "viem";
 import type {TreasuryDecision,TreasuryRule} from "../../lib/treasury-policy";
@@ -77,15 +78,16 @@ export function TreasuryAgent({owner,refresh,canReview,onReview}:{
   const rule = data?.rule;
   const decision = data?.decision;
   return <section className="payout-activity" aria-labelledby="treasury-agent-title">
-    <div className="vault-head"><div>
-      <h3 id="treasury-agent-title" tabIndex={-1}>Treasury agent</h3>
-      <p>Review a Base vault claim or a delivery from your Base wallet to Ethereum Sepolia.</p>
-    </div>{rule?.enabled && <button type="button" className="workspace-secondary" disabled={busy}
+    <div className="desk-decision-head">
+      <h2 id="treasury-agent-title" tabIndex={-1}>Treasury agent</h2>{rule?.enabled && <button type="button" className="workspace-secondary" disabled={busy}
       onClick={()=>void run({action:"check"})}>Check payout rule</button>}</div>
+    {!data && !loadError && <LoadingGlass label="Reading payout rule…" />}
+    {data && !decision && <p className="desk-verdict">{rule?.enabled ? "Check the saved rule to evaluate a payout." : "Set a payout rule to monitor your USDC balance."}</p>}
     {decision && <div aria-live="polite">
-      <p>{decision.state === "waiting" && decision.delivery ? "Waiting for the Base wallet to reach your minimum. Claim any released USDC from your vault first." : reasons[decision.state]}</p>
-      <dl className="treasury-facts">
+      <p className="desk-verdict">{decision.state === "waiting" && decision.delivery ? "Waiting for the Base wallet to reach your minimum. Claim any released USDC from your vault first." : reasons[decision.state]}</p>
+      <dl className="desk-decision-figures">
         <div><dt>{decision.delivery ? "Base wallet balance at check" : "Vault balance at check"}</dt><dd>{formatUnits(BigInt(decision.balance),6)} test USDC</dd></div>
+        {rule?.minimum && <div><dt>Payout minimum</dt><dd>{formatUnits(BigInt(rule.minimum),6)} test USDC</dd></div>}
         {decision.gasCost !== null && <div><dt>Estimated network cost</dt><dd>{formatUnits(BigInt(decision.gasCost),6)} test USDC</dd></div>}
         {decision.delivery?.circleFee && <div><dt>Maximum Circle fee</dt><dd>{formatUnits(BigInt(decision.delivery.circleFee),6)} test USDC</dd></div>}
         {decision.state === "review" && <div><dt>{decision.delivery ? "Suggested delivery" : "Suggested claim"}</dt><dd>{formatUnits(BigInt(decision.amount),6)} test USDC</dd></div>}

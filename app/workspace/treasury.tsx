@@ -1,19 +1,14 @@
 "use client";
 
+import { LoadingGlass } from "./loading-glass";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { isAddressEqual, type Address, type Hex } from "viem";
 import { createTreasuryData, type Source, type WorkspaceData } from "../../lib/treasury-types";
-import { CreatedTreasury, SetupReview, TreasuryChoices } from "./treasury-design";
-import { VaultBalance } from "./vault-balance";
-import { TreasurySwap } from "./treasury-swap";
-import { JarSettlement } from "./jar-settlement";
-import { TreasuryDelivery } from "./delivery";
-import { ConvertEthereumFees } from "./conversion";
-import { TreasuryOperations } from "./operations";
+import { SetupReview, TreasuryChoices } from "./treasury-design";
+import { DashboardWorkspace } from "./dashboard-workspace";
+import { useWorkspaceLocation } from "./workspace-navigation";
 import { useWallet } from "../wallet";
-import { swapVenues } from "../../lib/swap-types";
-import type { TreasuryDecision } from "../../lib/treasury-policy";
 
 type Result = WorkspaceData & {
   notice?: string; inspection?: { balance?: string; block: string; releaser?: string };
@@ -24,7 +19,7 @@ const networks: Record<number,string> = { 84532: "Base Sepolia", 11155111: "Ethe
 function publicLink(source: Source) {
   return "/inspect?" + new URLSearchParams({ from:"workspace", chain:String(source.chain), jar:source.address, kind:source.kind });
 }
-export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"|"create" }) {
+export function Treasury({ owner, choice, setupKind }: { owner: Address; choice?: "connect"|"create"; setupKind?: "jar" }) {
   const { sendTreasuryTransaction } = useWallet();
   const [state, setState] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
@@ -32,12 +27,8 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
   const [walletOpen, setWalletOpen] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [settlementVersion, setSettlementVersion] = useState(0);
-  const [deliveryReview,setDeliveryReview] = useState<TreasuryDecision|null>(null);
-  const [converted,setConverted] = useState<{amount:string}>();
-  const onConverted = useCallback((amount:string)=>setConverted({amount}),[]);
-  const [addressKind, setAddressKind] = useState("treasury");
-  const refreshSettlement = useCallback(() => setSettlementVersion(version => version+1), []);
+  const { view } = useWorkspaceLocation();
+  useEffect(() => { setMessage(""); }, [view, choice]);
   const pending = useRef(false);
   const version = useRef(0);
   const call = useCallback(async (action?: string, fields: Record<string,unknown> = {}, signal?: AbortSignal) => {
@@ -160,51 +151,24 @@ export function Treasury({ owner, choice }: { owner: Address; choice?: "connect"
       <span>{source.kind === "jar" ? "Fee jar" : "Treasury"} · {networks[source.chain]}<small>View only</small></span>
       <code>{source.address}</code><span className="source-read">Inspect →</span>
     </Link>)}</section> : null;
-  if (!state) return <><div className="treasury-title"><h1>Your treasury</h1></div>{error ? <>{status}<button type="button" className="workspace-primary" onClick={()=>void action(()=>call())}>Reload workspace</button></> : <p role="status">Opening saved addresses…</p>}</>;
+  if (!state) return <><div className="treasury-title"><h1>Your treasury</h1></div>{error ? <>{status}<button type="button" className="workspace-primary" onClick={()=>void action(()=>call())}>Reload workspace</button></> : <LoadingGlass label="Opening your treasury…" />}</>;
   return <>
     {choice && <Link className="workspace-back" href="/workspace">← Your workspace</Link>}
     {choice === "connect" ? <>
       <div className="treasury-title"><h1>Watch an existing address</h1><p>Save a public treasury or fee jar to view its on-chain details.</p></div>
       <section className="workspace-panel"><form onSubmit={save}>
-        <label>Address type<select name="kind" value={addressKind} onChange={event=>setAddressKind(event.target.value)}>
+        <label>Address type<select name="kind" key={setupKind ?? "treasury"} defaultValue={setupKind ?? "treasury"}>
           <option value="treasury">Treasury wallet</option><option value="jar">Fee jar</option></select></label>
         <label>Network<select name="chain">{[84532,11155111,5042002,8453,1]
           .map(id=><option key={id} value={id}>{networks[id]}</option>)}</select></label>
         <label>Public address<input name="address" required pattern="0x[0-9a-fA-F]{40}" placeholder="0x…" autoComplete="off" spellCheck={false} /></label>
         <button className="workspace-primary" disabled={busy}>Check and save address</button></form>{status}</section>{sources}
-    </> : proof ? <CreatedTreasury proof={proof}
-      overview={<TreasuryOperations owner={owner} revision={settlementVersion} onChecked={refreshSettlement} />}>
-      {status}
-      <section className="source-workbench" aria-labelledby="source-workbench-title">
-        <div className="vault-head"><div><h2 id="source-workbench-title">Swap and collect a fee</h2>
-            <p>Get a quote on any card. 1Shot switches to that network when you review the swap.</p></div>
-          <Link className="workspace-secondary" href="/workspace?setup=connect" onClick={()=>setAddressKind("jar")}>Add a fee jar</Link>
-        </div>
-        <div className="source-cards">
-          {swapVenues.map(venue=><TreasurySwap key={venue.chain} venue={venue} owner={owner}
-            jar={venue.chain === proof.chainId ? proof.jar : undefined} sources={state.sources}
-            onFeeConfirmed={refreshSettlement} />)}
-        </div>
-      </section>
-      <JarSettlement proof={proof} refresh={settlementVersion} onRelease={refreshSettlement} />
-      <VaultBalance key={proof.vault} proof={proof} settlementVersion={settlementVersion} onClaim={refreshSettlement}
-        onReviewDelivery={setDeliveryReview} />
-      <TreasuryDelivery owner={owner} proposal={deliveryReview} historyRefresh={settlementVersion} />
-      <details id="arc-to-base" className="contract-details arc-delivery">
-        <summary>Arc to Base vault</summary>
-        <TreasuryDelivery owner={owner} route="arc-base" destinationVault={proof.vault}
-          historyRefresh={settlementVersion} onVaultCredit={refreshSettlement} />
-      </details>
-      <details id="ethereum-to-base" className="contract-details">
-        <summary>Ethereum Sepolia to Base vault</summary>
-        <ConvertEthereumFees owner={owner} onConverted={onConverted} />
-        <TreasuryDelivery owner={owner} route="ethereum-base" destinationVault={proof.vault} suggestedAmount={converted}
-          historyRefresh={settlementVersion} onVaultCredit={refreshSettlement} />
-      </details>
-      {sources}
-    </CreatedTreasury> : choice === "create" ? <SetupReview data={state} busy={busy} walletOpen={walletOpen}
+    </> : proof ? <DashboardWorkspace key={proof.vault} proof={proof} sources={state.sources}
+      savedAddresses={sources} setupStatus={status} /> : choice === "create" ? <SetupReview data={state} busy={busy} walletOpen={walletOpen}
       onCreate={()=>void action(create)} onSave={()=>void action(()=>call("start"))}
       onCheck={()=>void action(checkSetup, "Checking Base Sepolia…")}>{status}</SetupReview>
+    : view==="help" ? <><div className="treasury-title"><h1>Help</h1><p>Browse the historical release or look up a public fee jar.</p></div>
+      <Link className="workspace-secondary" href="/start">Explore JarX →</Link></>
     : <><TreasuryChoices saved={Boolean(job)} busy={busy}
       onFind={()=>void action(()=>call("find"),"Looking up your wallet on Base Sepolia…")} />{status}{sources}</>}
   </>;

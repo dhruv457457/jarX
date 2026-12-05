@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingGlass } from "./loading-glass";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { isAddressEqual, type Address } from "viem";
@@ -33,6 +34,6 @@ export function BasketOffer({seller,buyer}: {seller: Address; buyer: Address}) {
     {proof ? <JarSettlement proof={proof} buyer={buyer} refresh={revision} onRelease={refresh} />
       : error ? <><p role="alert" className="setup-error">{error}</p>
         <button className="workspace-secondary" type="button" onClick={()=>{setError("");setAttempt(value=>value+1);}}>Try again</button></>
-        : <p role="status">Checking the seller’s fee jar…</p>}
+        : <LoadingGlass label="Checking the seller’s fee jar…" />}
   </>;
 }

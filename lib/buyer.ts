@@ -23,8 +23,9 @@ export function assessBasket(input: {
   return {state:conservativeValue >= price + gasCost + minimumMargin ? "eligible" : "wait",conservativeValue} as const;
 }
 
-export async function checkBuyer(proof: TreasuryProof, payer?: Address) {
-  const snapshot = await readSettlement(proof,payer);
+export async function checkBuyer(proof: TreasuryProof, payer?: Address, onlyUsdc = false) {
+  const holdings = await readSettlement(proof,payer);
+  const snapshot = onlyUsdc ? {...holdings,weth:"0",estimate:holdings.usdc} : holdings;
   const client = baseClient();
   const blockNumber = BigInt(snapshot.block);
   const [block,[fees,l1PerTx]] = await Promise.all([

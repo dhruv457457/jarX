@@ -7,6 +7,7 @@ import type { SwapReceipt } from "./swap-types";
 import type { BuyerReview } from "./buyer";
 import type { TreasuryDecision, TreasuryRule } from "./treasury-policy";
 import { pendingDeliveryStates, type DeliveryRecord, type DeliveryRoute } from "./delivery-types";
+import type { SwapRun } from "./swap-run-types";
 
 const poolSlot = globalThis as typeof globalThis & { jarxPool?: Pool };
 function database() {
@@ -19,6 +20,38 @@ async function workspaceId(owner: Address) {
     "INSERT INTO jarx.workspaces(owner) VALUES ($1) ON CONFLICT(owner) DO UPDATE SET owner=excluded.owner RETURNING id",
     [owner.toLowerCase()]);
   return rows[0].id as string;
+}
+
+export async function readSwapRun(owner: Address): Promise<SwapRun | null> {
+  const {rows:[row]} = await database().query("SELECT run FROM jarx.swap_runs WHERE owner=$1",[owner.toLowerCase()]);
+  return row?.run ?? null;
+}
+
+export async function withSwapRunLock<T>(owner: Address, trader: Address, work: (
+  run: SwapRun | null, save: (run: SwapRun) => Promise<void>,
+) => Promise<T>) {
+  const connection = await database().connect();
+  let locked = false;
+  let discard = false;
+  try {
+    const key = trader.toLowerCase();
+    const {rows:[lock]} = await connection.query("SELECT pg_try_advisory_lock(hashtextextended($1,9075)) AS locked",[key]);
+    if (!lock.locked) return null;
+    locked = true;
+    const {rows:[row]} = await connection.query("SELECT run FROM jarx.swap_runs WHERE owner=$1",[owner.toLowerCase()]);
+    return await work(row?.run ?? null, async run => {
+      await connection.query(`INSERT INTO jarx.swap_runs(owner,run) VALUES ($1,$2)
+        ON CONFLICT(owner) DO UPDATE SET run=excluded.run`,[owner.toLowerCase(),run]);
+    });
+  } finally {
+    try {
+      if (locked) {
+        const {rows:[row]} = await connection.query("SELECT pg_advisory_unlock(hashtextextended($1,9075)) AS unlocked",[trader.toLowerCase()]);
+        discard = !row?.unlocked;
+      }
+    } catch { discard = true; }
+    connection.release(discard);
+  }
 }
 const scope = "(SELECT id FROM jarx.workspaces WHERE owner=$1)";
 const scopedJob = `workspace_id=${scope} AND chain_id=84532 AND config_version=1`;

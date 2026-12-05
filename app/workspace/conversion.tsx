@@ -127,14 +127,20 @@ export function ConvertEthereumFees({owner,onConverted}:{owner:Address;onConvert
     } finally { inFlight.current = false; setBusy(false); }
   }
 
-  return <section className="jar-settlement" aria-labelledby="conversion-title">
+  return <section className="jar-settlement desk-conversion" aria-labelledby="conversion-title">
     <h3 id="conversion-title">Convert Ethereum Sepolia WETH</h3>
     <p>Swap WETH from your wallet into test USDC on Uniswap. JarX checks estimated Ethereum gas and Circle costs before you review.</p>
     <form className="swap-form" onSubmit={submit}>
-      <label>Amount in test WETH<input inputMode="decimal" required value={amount} disabled={busy || Boolean(pending)}
-        onChange={event=>{setAmount(event.target.value);setQuote(null);}} /></label>
-      <label>Maximum estimated route cost (%)<input inputMode="decimal" required value={limit} disabled={busy || Boolean(pending)}
-        onChange={event=>{setLimit(event.target.value);setQuote(null);}} /></label>
+      <div className="desk-route-fields">
+        <label>Amount in test WETH
+          <input name="amount" inputMode="decimal" autoComplete="off" required value={amount} disabled={busy || Boolean(pending)}
+            onChange={event=>{setAmount(event.target.value);setQuote(null);}} />
+        </label>
+        <label>Maximum estimated route cost (%)
+          <input name="limit" inputMode="decimal" autoComplete="off" required value={limit} disabled={busy || Boolean(pending)}
+            onChange={event=>{setLimit(event.target.value);setQuote(null);}} />
+        </label>
+      </div>
       {quote && <dl className="treasury-facts">
         <div><dt>Wallet WETH balance</dt><dd>{formatEther(BigInt(quote.balance))} test WETH</dd></div>
         <div><dt>Expected swap output</dt><dd>{usdc(quote.output)}</dd></div>

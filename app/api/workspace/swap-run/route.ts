@@ -1,0 +1,50 @@
+import type { NextRequest } from "next/server";
+import { requestOrigin, sessionOwner } from "../../../../lib/session-request";
+import { changeSwapRun, planKey, planSwapRun, recordingConfig, visibleSwapRun } from "../../../../lib/swap-run";
+import { SetupNotice } from "../../../../lib/treasury-chain";
+import { readSwapRun, workspaceState } from "../../../../lib/workspace-store";
+
+function json(body: unknown, status = 200) {
+  return Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
+}
+
+function access(request: NextRequest) {
+  const owner = sessionOwner(request);
+  return owner && request.headers.get("x-jarx-account")?.toLowerCase() === owner.toLowerCase() ? owner : null;
+}
+
+export async function GET(request: NextRequest) {
+  const owner = access(request);
+  if (!owner) return json({error:"Reconnect to view the swap run."},401);
+  try {
+    const enabled = Boolean(recordingConfig(owner));
+    return json({enabled,run:enabled ? visibleSwapRun(await readSwapRun(owner)) : null});
+  } catch {
+    return json({error:"JarX couldn’t load the swap run."},503);
+  }
+}
+
+export async function POST(request: NextRequest) {
+  if (request.headers.get("origin") !== requestOrigin(request)) return json({error:"Open JarX directly."},403);
+  const owner = access(request);
+  if (!owner) return json({error:"Reconnect to manage the swap run."},401);
+  const {action,id,reviewed} = (await request.json().catch(()=>null)) ?? {};
+  if (!["preview","start","advance","stop"].includes(action)) return json({error:"Choose a swap run action."},400);
+  if ((action === "advance" || action === "stop") && typeof id !== "string") return json({error:"Choose your current run."},400);
+  try {
+    const config = recordingConfig(owner);
+    if (!config) return json({error:"This workspace has no configured project recording wallets and pools."},409);
+    const proof = (await workspaceState(owner)).job?.proof;
+    if (!proof) return json({error:"Create or recover a Base Sepolia treasury first."},409);
+    if (action === "preview") {
+      const plan = await planSwapRun(config,proof);
+      return json({plan,reviewed:planKey(plan)});
+    }
+    const run = await changeSwapRun(config,proof,action,id,reviewed);
+    if (!run) return json({busy:true,run:visibleSwapRun(await readSwapRun(owner))});
+    return json({run:visibleSwapRun(run)});
+  } catch (error) {
+    return error instanceof SetupNotice ? json({error:error.message},409)
+      : json({error:"JarX couldn’t advance the swap run. Check the network and retry."},503);
+  }
+}

@@ -1,10 +1,14 @@
 "use client";
 
+import { LoadingGlass } from "./loading-glass";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { formatEther, formatUnits, isAddressEqual, isHash, parseEther, type Address, type Hex } from "viem";
 import { buildSwap, feeAsset, swapAmountFits, swapAmountMessage, venueFee, type SwapVenue, type SwapReceipt } from "../../lib/swap-types";
 import { type Source } from "../../lib/treasury-types";
 import { useWallet } from "../wallet";
+
+import { ArrowDown, ArrowUpRight } from "lucide-react";
+import { TokenMark } from "./workspace-assets";
 
 type Quote = {
   minimum: string; output: string; fee: string; deadline: number; block: string; funded: boolean; balance: string; recipient: Address;
@@ -44,7 +48,7 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [pending, setPending] = useState(() => readPending(key));
-  const [history, setHistory] = useState<SwapReceipt[]>([]);
+  const [history, setHistory] = useState<SwapReceipt[] | null>(null);
   const [balance, setBalance] = useState<FeeBalance | null>(null);
   const [balanceError, setBalanceError] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -212,29 +216,33 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
     } finally { inFlight.current = false; setBusy(false); }
   }
 
-  return <article className="treasury-review source-card" aria-labelledby={id+"-title"}>
-    <header className="source-card-heading">
-      <span className="source-network-mark" data-chain={venue.chain} aria-hidden="true">{venue.version === 4 ? "◠" : venue.chain === 84532 ? "▰" : "♦"}</span>
-      <div><p>{venue.network}</p><h3 id={id+"-title"}>{venue.dex} <small>v{venue.version}</small></h3></div>
-    </header>
-    <form className="swap-form" onSubmit={review}>
-      <p className="source-pair">{venue.native} <span aria-hidden="true">→</span> {venue.outputSymbol}</p>
-      {!jar && available.length > 0 && <label>App fee destination on {venue.network}
-          <select value={selected} disabled={busy || Boolean(pending)} onChange={event=>{setSelected(event.target.value);setQuote(null);setError("");}}>
-            <option value="">Connected wallet</option>
-            {available.map(source=><option key={source.address} value={source.address}>Saved jar · {source.address.slice(0,8)}…{source.address.slice(-4)}</option>)}
-          </select>
-        </label>}
-      <p>App fee · {venue.version === 4 ? "Up to " : ""}0.2% in {wrappedLabel} to {direct ? "your wallet" : "your fee jar"}.</p>
-      {venue.version === 4 && <p>Arc also uses test USDC for network fees. This test pool’s exchange rate can differ from the real market rate.</p>}
+  const destination = direct ? "Connected wallet" : "Fee jar";
+  return <article className="source-card desk-trade-grid" aria-labelledby={id+"-title"}>
+    <section className="treasury-panel desk-trade-card">
+      <div className="source-card-heading">
+        <div className="desk-token-pair"><TokenMark symbol={venue.native} /><TokenMark symbol={venue.outputSymbol} /></div>
+        <h3 id={id+"-title"}>{venue.native} → {venue.outputSymbol}</h3>
+        <span className="desk-trade-tag">Testnet trade</span>
+      </div>
+      <form className="swap-form desk-trade-form" onSubmit={review}>
       <label htmlFor={id+"-amount"}>Pay in test {venue.native}</label>
-      <input id={id+"-amount"} name="amount" inputMode="decimal" autoComplete="off" required value={amount}
-        disabled={busy || Boolean(pending)} onChange={e => { setAmount(e.target.value); setQuote(null); setError(""); }} />
-      {quote && <dl className="treasury-facts">
-        <div><dt>Expected in your wallet</dt><dd>{formatUnits(BigInt(quote.output),venue.decimals)} {outputLabel}</dd></div>
-        <div><dt>Minimum received</dt><dd>{formatUnits(BigInt(quote.minimum),venue.decimals)} {outputLabel}</dd></div>
-        <div><dt>App fee to your {direct ? "wallet" : "jar"}</dt><dd>{formatEther(BigInt(quote.fee))} {wrappedLabel}</dd></div>
-      </dl>}
+      <div className="desk-amount-field">
+        <input id={id+"-amount"} name="amount" inputMode="decimal" autoComplete="off" spellCheck={false} required value={amount}
+          disabled={busy || Boolean(pending)} onChange={e => { setAmount(e.target.value); setQuote(null); setError(""); }} />
+        <span><TokenMark symbol={venue.native} size={19} />{venue.native}</span>
+      </div>
+      <div className="desk-trade-arrow" aria-hidden="true"><ArrowDown size={17} /></div>
+      <div className="desk-amount-field desk-receive-field" aria-live="polite">
+        <div><small>Estimated receive</small><strong>{quote ? formatUnits(BigInt(quote.output),venue.decimals) : "—"}</strong></div>
+        <span><TokenMark symbol={venue.outputSymbol} size={19} />{venue.outputSymbol}</span>
+      </div>
+      {quote && <p className="vault-block">Minimum received · {formatUnits(BigInt(quote.minimum),venue.decimals)} {outputLabel}</p>}
+      {!jar && available.length > 0 ? <label className="desk-trade-destination">App fee destination on {venue.network}
+        <select value={selected} disabled={busy || Boolean(pending)} onChange={event=>{setSelected(event.target.value);setQuote(null);setError("");}}>
+          <option value="">Connected wallet</option>
+          {available.map(source=><option key={source.address} value={source.address}>Saved jar · {source.address.slice(0,8)}…{source.address.slice(-4)}</option>)}
+        </select>
+      </label> : <div className="desk-trade-destination"><small>App fee destination</small><strong className="desk-fixed-destination">{destination}</strong></div>}
       {quote && !quote.funded && <p role="status">This wallet has {quote.balance} test {venue.native}. Add funds on {venue.network} and refresh. 1Shot shows the network fee separately.</p>}
       {quote?.relayerRpcUnavailable && <p role="status">Your swap quote is ready. 1Shot can’t reach its Arc gas estimation endpoint. Check again before opening the wallet.</p>}
       <div className="vault-actions">
@@ -258,22 +266,39 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
       </div>}
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert" className="setup-error">{error}</p>}
-    </form>
+      </form>
+    </section>
+    <aside className="treasury-panel desk-swap-evidence">
+      <h2>What the treasury receives</h2>
+      <dl className="treasury-facts">
+        <div><dt>Fee rate</dt><dd>{venue.version === 4 ? "Up to " : ""}0.2%</dd></div>
+        <div><dt>App fee</dt><dd><TokenMark symbol={venue.wrappedSymbol} size={18} /> {quote ? formatEther(BigInt(quote.fee)) + " " : ""}{wrappedLabel}</dd></div>
+        <div><dt>Recipient</dt><dd>{destination}</dd></div>
+      </dl>
+      <p className="vault-block">The swap output goes to the trader. The app fee goes to the recipient above.</p>
+      <details className="contract-details"><summary>Network &amp; exchange</summary>
+        <dl className="treasury-facts"><div><dt>Network</dt><dd>{venue.network}</dd></div>
+          <div><dt>Exchange</dt><dd>{venue.dex} v{venue.version}</dd></div></dl>
+        {venue.version === 4 && <p>Arc network fees use test USDC. This test pool’s exchange rate can differ from the market rate.</p>}
+      </details>
+    </aside>
+    <section className="treasury-panel desk-swap-history" aria-label="Fee balances and receipts">
     <section className="swap-activity" aria-label={venue.network + " fee destination balance"}>
       <h4>{direct ? "Wallet balance" : "Jar balance"}</h4>
       {balance && isAddressEqual(balance.recipient,recipient) ? <>
         <p><strong>{formatUnits(BigInt(balance.amount),feeAsset(venue).decimals)} {wrappedLabel}</strong></p>
         <p className="vault-block">Block {balance.block} · <a className="treasury-link"
-          href={venue.explorer + "/address/" + recipient} target="_blank" rel="noreferrer">Fee destination ↗</a></p>
+          href={venue.explorer + "/address/" + recipient} target="_blank" rel="noreferrer">Fee destination <ArrowUpRight size={13} /></a></p>
       </> : balanceError ? <p role="status">Balance unavailable. <button type="button" onClick={()=>setRetry(value=>value+1)}>Retry</button></p>
-        : <p role="status">Checking balance…</p>}
-      {venue.chain !== 84532 && <p>{venue.version === 4
+        : <LoadingGlass label="Checking balance…" />}
+      {direct && venue.chain !== 84532 && <p>{venue.version === 4
         ? <>Held on Arc. <a className="treasury-link" href="#arc-to-base">Review Arc to Base delivery</a></>
         : <>Held on Ethereum Sepolia. <a className="treasury-link" href="#ethereum-to-base">Convert WETH and review delivery</a></>}</p>}
     </section>
     <section className="swap-activity" aria-label={venue.network + " fee activity"}>
       <h4>Recent fees</h4>
       {historyError ? <p role="status">{historyError} <button type="button" onClick={() => setRetry(value => value+1)}>Retry</button></p>
+        : history === null ? <LoadingGlass label="Reading fee receipts…" />
         : !history.length ? <p>Your first confirmed swap fee will appear here.</p>
         : <ul>{(showHistory ? history : history.slice(0,3)).map(receipt => <li key={receipt.hash+":"+receipt.index}>
           <div><strong>{formatEther(BigInt(receipt.fee))} {wrappedLabel}</strong>
@@ -282,7 +307,7 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
               `jar ${receipt.recipient.slice(0,8)}…${receipt.recipient.slice(-4)}`}</p>}</div>
           <a className="treasury-link" href={explorer+receipt.hash} target="_blank" rel="noreferrer">View swap receipt ↗</a>
         </li>)}</ul>}
-      {history.length > 3 && <button type="button" aria-expanded={showHistory} onClick={()=>setShowHistory(value=>!value)}>
+      {history && history.length > 3 && <button type="button" aria-expanded={showHistory} onClick={()=>setShowHistory(value=>!value)}>
         {showHistory ? "Show fewer receipts" : "Show more receipts"}
       </button>}
       <details className="contract-details"><summary>Find a swap receipt</summary>
@@ -295,6 +320,7 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
           </div>
         </form>
       </details>
+    </section>
     </section>
   </article>;
 }

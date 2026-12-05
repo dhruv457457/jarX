@@ -1,10 +1,10 @@
 "use client";
 
+import { LoadingGlass } from "./loading-glass";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { encodeFunctionData, formatUnits, isAddressEqual, parseUnits, type Address, type Hex } from "viem";
 import { vaultAbi, type TreasuryProof } from "../../lib/treasury-types";
 import { useWallet } from "../wallet";
-import { TreasuryAgent } from "./treasury-agent";
 import type { TreasuryDecision } from "../../lib/treasury-policy";
 
 type VaultRead = {
@@ -22,8 +22,8 @@ function savedHash(key: string) {
   }
 }
 
-export function VaultBalance({ proof, settlementVersion, onClaim, onReviewDelivery }: {
-  proof: TreasuryProof; settlementVersion: number; onClaim: () => void; onReviewDelivery:(decision:TreasuryDecision)=>void;
+export function VaultBalance({ proof, settlementVersion, onClaim, proposal, onClaimAvailability }: {
+  proof: TreasuryProof; settlementVersion: number; onClaim: () => void; proposal: TreasuryDecision | null; onClaimAvailability: (available: boolean) => void;
 }) {
   const { sendTreasuryTransaction } = useWallet();
   const key = `jarx.claim.${proof.chainId}.${proof.collector}.${proof.vault}`;
@@ -72,6 +72,9 @@ export function VaultBalance({ proof, settlementVersion, onClaim, onReviewDelive
 
   const balance = read && !readError ? BigInt(read.balance) : null;
   const pending = Boolean(hash && (!read?.claim || read.claim.status === "pending"));
+  useEffect(() => {
+    onClaimAvailability(balance !== null && balance > 0n && !pending && !reviewing && !busy);
+  }, [balance, pending, reviewing, busy, onClaimAvailability]);
   function refreshBalance() {
     setRefresh(count => count + 1);
   }
@@ -130,11 +133,24 @@ export function VaultBalance({ proof, settlementVersion, onClaim, onReviewDelive
     }
   }
 
+  useEffect(() => {
+    if (!proposal || proposal.delivery || submitting.current || pending) return;
+    setAmount(formatUnits(BigInt(proposal.amount), 6));
+    setAgentRevision(proposal.revision);
+    setClaimError("");
+    setRefresh(count => count + 1);
+    setReviewing(true);
+    const frame = requestAnimationFrame(() => document.getElementById("claim-amount")?.focus());
+    return () => cancelAnimationFrame(frame);
+  // Each review opens once. A later receipt does not reopen the same proposal.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [proposal]);
+
   return <section className="vault-panel" aria-labelledby="vault-balance-title">
     <div className="vault-head">
       <div><h2 id="vault-balance-title" tabIndex={-1}>Available to claim</h2>
         {balance !== null ? <p className="vault-amount">{formatUnits(balance, 6)} <span>test USDC</span></p>
-          : <p role="status">{readError || "Checking your Base Sepolia balance…"}</p>}
+          : readError ? <p role="status">{readError}</p> : <LoadingGlass label="Reading vault balance…" />}
         {balance !== null && <p className="vault-block">Base Sepolia block {read?.block}</p>}
       </div>
       <div className="vault-actions">
@@ -143,8 +159,8 @@ export function VaultBalance({ proof, settlementVersion, onClaim, onReviewDelive
         <button type="button" className="workspace-secondary" disabled={busy} onClick={refreshBalance}>Refresh balance</button>
       </div>
     </div>
-    {balance === 0n && <p>Your payout vault is empty. You can claim any amount it receives, up to the available balance. <a className="treasury-link" href="#jar-settlement">See fees in your jar</a></p>}
-    <p className="vault-block">Test USDC is used on Base Sepolia for testing and has no cash value.</p>
+    {balance === 0n && <p>Your vault receives USDC when a basket sells. <a className="treasury-link" href="#jar-settlement">See fees in your jar</a></p>}
+    <p className="vault-block">Base Sepolia · Test funds only</p>
     {reviewing && <form className="claim-form" onSubmit={claim}>
       <label htmlFor="claim-amount">Amount in test USDC</label>
       <div className="claim-input">
@@ -168,14 +184,6 @@ export function VaultBalance({ proof, settlementVersion, onClaim, onReviewDelive
         : read?.claim?.status === "reverted" ? "Claim failed on-chain." : "JarX couldn’t verify this claim."}</p>
       <a className="treasury-link" href={"https://sepolia.basescan.org/tx/" + hash} target="_blank" rel="noreferrer">View claim receipt ↗</a>
     </div>}
-    <TreasuryAgent owner={proof.collector} refresh={settlementVersion} canReview={!pending && !reviewing && !busy} onReview={decision=>{
-      if (decision.delivery) { onReviewDelivery(decision); return; }
-      setAmount(formatUnits(BigInt(decision.amount),6));
-      setAgentRevision(decision.revision);
-      setClaimError("");
-      refreshBalance();
-      setReviewing(true);
-      requestAnimationFrame(()=>document.getElementById("claim-amount")?.focus());
-    }} />
+
   </section>;
 }

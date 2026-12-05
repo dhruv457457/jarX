@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingGlass } from "./loading-glass";
 import {useCallback,useEffect,useRef,useState,type FormEvent} from "react";
 import {decodeFunctionData,formatUnits,getAddress,isAddress,isAddressEqual,isHash,parseUnits,zeroAddress,type Address,type Hex} from "viem";
 import {
@@ -8,6 +9,9 @@ import {
 import {useWallet} from "../wallet";
 import type {TreasuryDecision} from "../../lib/treasury-policy";
 import {DeliveryAuthorization} from "./delivery-permission";
+
+import { Check, Circle } from "lucide-react";
+import { TokenMark } from "./workspace-assets";
 
 const endpoint = "/api/workspace/delivery";
 const usdc = (amount:string|bigint)=>formatUnits(BigInt(amount),6)+" test USDC";
@@ -22,8 +26,8 @@ function remember(key:string,hash:Hex|null) {
   catch { /* The wallet retains the submitted transaction. */ }
 }
 
-export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault,onVaultCredit,route="base-ethereum",suggestedAmount}: {
-  owner:Address;proposal?:TreasuryDecision|null;historyRefresh:number;destinationVault?:Address;onVaultCredit?:()=>void;
+export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault,onReceiptChange,route="base-ethereum",suggestedAmount}: {
+  owner:Address;proposal?:TreasuryDecision|null;historyRefresh:number;destinationVault?:Address;onReceiptChange?:()=>void;
   route?:DeliveryRoute;suggestedAmount?:{amount:string};
 }) {
   const {sendTreasuryTransaction} = useWallet();
@@ -41,10 +45,11 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
   const [approval,setApproval] = useState<Hex|null>(null);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
+  const [historyLoaded,setHistoryLoaded] = useState(false);
   const [trackError,setTrackError] = useState("");
   const [ping,setPing] = useState(0);
   const inFlight = useRef(false);
-  const credited = useRef(new Set<string>());
+  const recordedStates = useRef(new Map<string, DeliveryState>());
 
   useEffect(()=>{
     if (suggestedAmount && !inFlight.current) {
@@ -81,6 +86,7 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
     const controller = new AbortController();
     const refresh = ()=>void request(undefined,controller.signal).then(result=>{
       if (controller.signal.aborted) return;
+      setHistoryLoaded(true);
       const saved:DeliveryRecord[] = result.deliveries;
       setHistory(existing=>saved.map(row=>{
         const local = existing.find(item=>item.sourceHash.toLowerCase()===row.sourceHash.toLowerCase());
@@ -103,11 +109,12 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
     if (saved) setHistory(previous=>[saved,...previous.filter(row=>row.sourceHash.toLowerCase()!==saved.sourceHash.toLowerCase())]);
     if ((saved || result.state === "source_failed") && localHash(key)?.toLowerCase()===hash.toLowerCase()) remember(key,null);
     if (saved?.state === "delivered" || saved?.state === "ready_to_mint") remember(key+".mint."+hash.toLowerCase(),null);
-    if (saved?.state === "delivered" && !credited.current.has(hash.toLowerCase())) {
-      credited.current.add(hash.toLowerCase());
-      onVaultCredit?.();
+    const receiptKey = hash.toLowerCase();
+    if (saved && recordedStates.current.get(receiptKey) !== saved.state) {
+      recordedStates.current.set(receiptKey, saved.state);
+      onReceiptChange?.();
     }
-  },[key,onVaultCredit]);
+  },[key,onReceiptChange]);
 
   useEffect(()=>{
     if (!active) return;
@@ -223,22 +230,27 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
   const overLimit = review && destinationVault && (feeConsumesAmount ||
     BigInt(review.quote.maxFee)*10_000n>review.amount*parseUnits(feeLimit,2));
   return <section className="jar-settlement delivery-panel" aria-labelledby={titleId}>
-    <header className="vault-head"><div><h2 id={titleId} tabIndex={-1}>{destinationVault
+    <header className="vault-head"><div className="desk-delivery-title"><TokenMark symbol="USDC" size={38} /><div><h2 id={titleId} tabIndex={-1}>{destinationVault
       ? `Deliver ${route==="arc-base" ? "Arc" : "Ethereum Sepolia"} USDC to your Base vault` : "Cross-chain delivery"}</h2>
       <p>{destinationVault ? `Bridge test USDC held in your ${config.sourceName} wallet. Confirmed USDC arrives in your Base claim balance.` :
         "Move test USDC from your Base Sepolia wallet to an Ethereum Sepolia treasury address."}</p>
-    </div><a className="treasury-link" href="#vault-balance-title">Go to claim balance</a></header>
+    </div></div><a className="treasury-link" href="#vault-balance-title">Go to claim balance</a></header>
     <div className="delivery-grid">
       <form className="swap-form" onSubmit={getQuote}>
         <label htmlFor={titleId+"-recipient"}>{destinationVault ? "Base Sepolia payout vault" : "Ethereum Sepolia recipient"}</label>
         <input id={titleId+"-recipient"} value={recipient} onChange={event=>{setRecipient(event.target.value);setReview(null);setApproval(null);}}
           disabled={busy} readOnly={revision!==null || Boolean(destinationVault)} autoComplete="off" spellCheck={false} required />
-        <label htmlFor={titleId+"-amount"}>Amount in test USDC</label>
-        <input id={titleId+"-amount"} value={amount} inputMode="decimal" onChange={event=>{setAmount(event.target.value);setReview(null);setApproval(null);}}
-          disabled={busy} readOnly={revision!==null} required />
-        {destinationVault && <label>Maximum Circle fee (%)
-          <input value={feeLimit} inputMode="decimal" required disabled={busy}
-            onChange={event=>{setFeeLimit(event.target.value);setReview(null);}} /></label>}
+        <div className="desk-route-fields">
+          <label>Amount in test USDC
+            <input id={titleId+"-amount"} name="amount" value={amount} inputMode="decimal" autoComplete="off"
+              onChange={event=>{setAmount(event.target.value);setReview(null);setApproval(null);}}
+              disabled={busy} readOnly={revision!==null} required />
+          </label>
+          {destinationVault && <label>Maximum Circle fee (%)
+            <input name="feeLimit" value={feeLimit} inputMode="decimal" autoComplete="off" required disabled={busy}
+              onChange={event=>{setFeeLimit(event.target.value);setReview(null);}} />
+          </label>}
+        </div>
         <p>{!destinationVault && "Claim from the Base payout vault first if the fees are still there. "}1Shot shows any wallet transaction charges separately.</p>
         <div className="vault-actions">
           <button type="submit" className={review ? "workspace-secondary" : "workspace-primary"} disabled={busy}>{review ? "Refresh delivery quote" : "Get delivery quote"}</button>
@@ -266,6 +278,15 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
           {displayState && <p>{deliveryStateLabel[displayState]}</p>}
           {selected && <p>{usdc(selected.amount)} to <code>{selected.recipient}</code></p>}
           {selected?.received && <p>Received <strong>{usdc(selected.received)}</strong></p>}
+          {displayState && displayState !== "source_failed" && <ol className="desk-delivery-track" aria-label="Transfer progress">
+            {[
+              ["Source burn confirmed", displayState !== "source_pending"],
+              ["Circle attestation available", ["ready_to_mint","destination_pending","delivered"].includes(displayState)],
+              ["Destination credit confirmed", displayState === "delivered"],
+            ].map(([label, confirmed]) => <li key={String(label)} data-confirmed={Boolean(confirmed)}>
+              {confirmed ? <Check size={14} aria-label="Confirmed" /> : <Circle size={14} aria-label="Pending" />}{label}
+            </li>)}
+          </ol>}
           <div className="vault-actions">
             <a className="treasury-link" href={config.sourceExplorer+active} target="_blank" rel="noreferrer">Source receipt ↗</a>
             {selected?.destinationHash && <a className="treasury-link" href={config.destinationExplorer+selected.destinationHash} target="_blank" rel="noreferrer">Destination receipt ↗</a>}
@@ -278,7 +299,8 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
           </details>}
         </div>}
         {trackError && <p role="status">{trackError}</p>}
-        {!active && history.length===0 && <p>No deliveries recorded yet.</p>}
+        {!active && !trackError && !historyLoaded && <LoadingGlass label="Reading delivery history…" />}
+        {!active && !trackError && historyLoaded && history.length===0 && <p>No deliveries recorded on this route.</p>}
         {history.filter(row=>row.sourceHash.toLowerCase()!==active?.toLowerCase()).map(row=>
           <button className="delivery-history-item" type="button" key={row.sourceHash} onClick={()=>{
             setActive(row.sourceHash);setState(row.state);setTrackError("");
