@@ -66,16 +66,19 @@ function BasketComposition({snapshot}:{snapshot:Operations["snapshot"]}) {
   const estimate = snapshot?.estimate != null ? BigInt(snapshot.estimate) : null;
   const share = estimate !== null && estimate > 0n ? Number((estimate-usdc)*1000n/estimate)/10 : null;
   return <section className="treasury-panel composition" aria-labelledby="composition-title">
-    <h3 id="composition-title">Base jar composition</h3>
-    <p>WETH and USDC in the sellable basket</p>
+    <h3 id="composition-title">Base jar assets</h3>
+    <p>On-chain balances in the sellable basket</p>
     <div className="composition-body">
       {share !== null && <div className="composition-ring" aria-hidden="true"
         style={{background:`conic-gradient(var(--chart-weth) ${share}%, var(--chart-usdc) 0)`}}>
         <span><strong>{formatUnits(estimate!,6)}</strong><small>test USDC</small></span>
       </div>}
       {snapshot ? <dl className="composition-balances">
-        <div><dt><i className="composition-weth" />WETH</dt><dd>{formatEther(weth)}</dd></div>
-        <div><dt><i className="composition-usdc" />USDC</dt><dd>{formatUnits(usdc,6)}</dd></div>
+        <div><dt><i className="composition-weth" />Wrapped Ether <small>Test WETH</small></dt>
+          <dd>{formatEther(weth)} WETH
+            {estimate !== null && weth > 0n && <small>≈ {formatUnits(estimate-usdc,6)} test USDC</small>}</dd></div>
+        <div><dt><i className="composition-usdc" />USD Coin <small>Test USDC</small></dt>
+          <dd>{formatUnits(usdc,6)} USDC</dd></div>
       </dl> : <p>Base jar balance unavailable.</p>}
     </div>
     {snapshot && <p className="vault-block">{estimate === null ? "WETH price unavailable. Token balances shown." :

@@ -55,7 +55,7 @@ const tls=https.createServer({cert:await readFile("certificates/localhost.pem"),
 });
 const url="https://localhost:"+await listen(tls);
 const databaseUrl=`postgres://postgres:${password}@127.0.0.1:${dbPort}/postgres`;
-const env={...process.env,DATABASE_URL:databaseUrl,JARX_SESSION_SECRET:randomBytes(32).toString("hex"),
+const env={...process.env,DATABASE_URL:databaseUrl,JARX_SESSION_SECRET:randomBytes(32).toString("hex"),JARX_LLM_ENABLED:"false",
   JARX_DEPLOYMENTS_DIR:manifests,BASE_SEPOLIA_RPC_URL:"http://127.0.0.1:"+rpcPort};
 let server: ReturnType<typeof spawn> | undefined;
 let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
@@ -106,6 +106,14 @@ try {
     });
     </script>`}));
   const page=await ctx.newPage();
+  await page.route("**/api/market?asset=*",async route=>{
+    const asset = new URL(route.request().url()).searchParams.get("asset");
+    const end = Math.floor(Date.now()/86_400_000)-1;
+    const source = asset === "USDC" ? "Kraken" : "Coinbase";
+    await route.fulfill({json:{asset,source,points:Array.from({length:30},(_,i)=>({
+      day:end-29+i,close:asset === "USDC" ? 1+i/100_000 : 1700+i,
+    }))}});
+  });
   await page.goto(url);
   assert.equal(await page.evaluate(()=>window.isSecureContext),true);
   await page.getByRole("button",{name:"Connect wallet",exact:true}).first().click();
@@ -186,6 +194,13 @@ try {
   await expect(cards.nth(2)).toContainText("EURC");
   await expect(cards.first().getByText("Your first confirmed swap fee will appear here.")).toBeVisible();
   const activity = page.getByRole("region",{name:"Treasury activity"});
+  const market = activity.getByRole("region",{name:"Token prices"});
+  await expect(market.getByRole("img",{name:/ETH daily USD closes/})).toBeVisible();
+  await market.getByLabel("Market token").selectOption("USDC");
+  await market.getByRole("button",{name:"7D"}).click();
+  await expect(market.getByText(/daily market closes in USD · Kraken/i)).toBeVisible();
+  await expect(market.getByRole("img",{name:/USDC daily USD closes/})).toBeVisible();
+  await expect(activity.getByRole("region",{name:"Base jar assets"})).toContainText("Wrapped Ether");
   const charts = activity.getByRole("region",{name:"Fees collected"});
   await expect(charts.getByText("No verified fees in this period on Base Sepolia.")).toBeVisible();
   const dailyReceipt = {hash:"0x"+"5".repeat(64),block:"1",blockHash:"0x"+"6".repeat(64),

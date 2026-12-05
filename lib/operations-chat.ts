@@ -1,23 +1,33 @@
 import { createHash } from "node:crypto";
 import { formatEther } from "viem";
+import { readMarketHistory, type MarketAsset } from "./market";
 import { usdcLabel, type Operations } from "./operations";
 import { swapVenue } from "./swap-types";
 import { reserveChatCall } from "./workspace-store";
 
-const topics = ["summary","fees","basket","payout","delivery"] as const;
+const topics = ["summary","fees","basket","payout","delivery","market"] as const;
 export type Topic = typeof topics[number];
-export type ChatAnswer = { topic: Topic; text: string; links: {label:string; href:string}[] };
+type Answer = { topic: Topic; text: string; links: {label:string; href:string}[] };
+export type ChatAnswer = Answer & { routedBy: "openrouter" | "workspace" };
 const asTopic = (value: unknown) => topics.find(topic=>topic===value);
 
 const keywordTopics: [Topic, RegExp][] = [
   ["summary",/\b(summary|overview|recap|report)\b|what (happened|changed)/i],
   ["delivery",/\b(bridge|delivery|mint|attestation|transfer|destination)\b/i],
   ["payout",/\b(claim|withdraw|payout|claimable|rule)\b|available to/i],
+  ["market",/\b(market|trading)\b|\b(price|priced|prices|chart)\b.*\b(eth|ether|weth|usdc|eurc)\b|\b(eth|ether|weth|usdc|eurc)\b.*\b(price|prices)\b/i],
   ["basket",/\b(basket|buyer|buy|sell|sale|price|resale)\b/i],
   ["fees",/\b(swap|fees?|earnings|weth|arc|chart)\b/i],
 ];
 
 const modelTopics = new Map<string,Topic>();
+const topicSchema = {
+  type:"json_schema",
+  json_schema:{
+    name:"treasury_topic",strict:true,
+    schema:{type:"object",properties:{topic:{type:"string",enum:topics}},required:["topic"],additionalProperties:false},
+  },
+} as const;
 
 async function classify(question:string) {
   const apiKey = process.env.OPENROUTER_API_KEY;
@@ -33,17 +43,17 @@ async function classify(question:string) {
     const response = await fetch("https://openrouter.ai/api/v1/chat/completions",{
       method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},
       body:JSON.stringify({
-        model:"openrouter/free",max_tokens:40,temperature:0,
+        model:"openrouter/free",max_tokens:220,provider:{require_parameters:true},response_format:topicSchema,
         messages:[
-          {role:"system",content:"Classify a JarX treasury question into one topic. Output exactly one lowercase word: summary, fees, basket, payout, delivery. Output summary for unrelated requests."},
+          {role:"system",content:"Classify a JarX treasury question. Choose summary for an overview, fees for fee records, basket for jar sales, payout for claims, delivery for bridge transfers, market for historical token prices. Choose summary for unrelated requests."},
           {role:"user",content:sanitized},
         ],
-      }),signal:AbortSignal.timeout(3500),
+      }),signal:AbortSignal.timeout(9000),
     });
     if (!response.ok) return undefined;
     const result = await response.json();
     const content = result.choices?.[0]?.message?.content;
-    const topic = typeof content === "string" ? asTopic(content.trim().toLowerCase()) : undefined;
+    const topic = typeof content === "string" ? asTopic(JSON.parse(content)?.topic) : undefined;
     if (topic) {
       if (modelTopics.size >= 64) modelTopics.clear();
       modelTopics.set(normalized,topic);
@@ -57,12 +67,30 @@ async function classify(question:string) {
 export async function answerOperations(question: string, prior: unknown, operations: Operations): Promise<ChatAnswer> {
   const matched = keywordTopics.find(([,pattern])=>pattern.test(question))?.[0];
   const followup = /^(and\b|why\b|what about\b|how much\b|when\b)/i.test(question) ? asTopic(prior) : undefined;
-  const topic = matched ?? followup ?? await classify(question) ?? "summary";
+  const aiTopic = !matched && followup ? undefined : await classify(question);
+  return {...await readAnswer(matched ?? aiTopic ?? followup ?? "summary",question,operations),
+    routedBy:aiTopic && (!matched || matched === aiTopic) ? "openrouter" : "workspace"};
+}
+
+async function readAnswer(topic:Topic,question:string,operations:Operations): Promise<Answer> {
   const {snapshot,lastDelivery,pending,basket,payoutNext,basketNext,deliveryNext} = operations;
   const claimable = snapshot ? `Your Base vault holds ${usdcLabel(snapshot.vaultBalance)} available to claim.`
     : "The current Base vault balance is unavailable.";
 
   switch (topic) {
+    case "market": {
+      const asset: MarketAsset = /\beurc\b|\beuro coin\b/i.test(question) ? "EURC" : /\busdc\b|\busd coin\b/i.test(question) ? "USDC" : "ETH";
+      const data = await readMarketHistory(asset).catch(()=>null);
+      const latest = data?.points.at(-1);
+      const range = /\bmonth\b|\b30 days\b/i.test(question) ? 30 : 7;
+      const first = data?.points.find(point=>latest && point.day>latest.day-range);
+      const change = first && latest && first.day<latest.day ? (latest.close/first.close-1)*100 : null;
+      const text = latest && data
+        ? `${asset} last closed at ${latest.close.toLocaleString("en-US",{style:"currency",currency:"USD",maximumFractionDigits:4})} on ${new Date(latest.day*86_400_000).toISOString().slice(0,10)} UTC according to ${data.source}.`+
+          (change === null ? "" : ` Change across the daily closes in the ${range}-day window was ${change>0?"+":""}${change.toFixed(2)}%.`)
+        : `The ${asset} market feed is temporarily unavailable.`;
+      return {topic,text,links:[{label:"Open token price charts",href:"#market-chart-title"}]};
+    }
     case "fees": {
       const receipts = operations.latest.flatMap(receipt=>{
         const venue = receipt && swapVenue(receipt.chain);

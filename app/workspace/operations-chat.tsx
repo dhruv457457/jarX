@@ -70,6 +70,7 @@ export function OperationsChat({owner}:{owner:Address}) {
           {messages.map(({question,answer},index)=><div key={index} className="operations-chat-turn">
             <p className="operations-question">{question}</p>
             <div className="operations-answer"><p>{answer.text}</p>
+              <small className="operations-answer-source">{answer.routedBy === "openrouter" ? "OpenRouter · verified data" : "JarX records and feeds"}</small>
               {answer.links.map(link=><a key={link.href} className="treasury-link" href={link.href}
                 onClick={()=>{if (link.href.startsWith("#")) dialog.current?.close();}}
                 target={link.href.startsWith("#") ? undefined : "_blank"} rel="noreferrer">{link.label} ↗</a>)}

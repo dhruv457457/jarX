@@ -709,6 +709,7 @@ html:has(.wallet-dialog[open]) {
 .composition-balances div { display: flex; justify-content: space-between; gap: .5rem; padding: .5rem 0; }
 .composition-balances i { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-inline-end: .45rem; }
 .composition-balances dd { margin: 0; overflow-wrap: anywhere; text-align: right; }
+.composition-balances small { display: block; margin-top: .2rem; color: var(--treasury-secondary); }
 .composition-weth { background: var(--chart-weth); }
 .composition-usdc { background: var(--chart-usdc); }
 .operations-stages {
@@ -752,6 +753,17 @@ html:has(.wallet-dialog[open]) {
 .operations-answer a { display: inline-block; margin: .35rem .7rem 0 0; }
 .operations-chat-send { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .5rem; margin-top: .5rem; }
 html:has(.operations-chat[open]) { overflow: hidden; }
+.market-chart { min-width: 0; margin: 0; }
+.market-change { display: inline-block; margin-inline-start: .55rem; color: var(--chart-usdc); }
+.market-change[data-loss="true"] { color: #ed9c8b; }
+.market-line { display: block; width: 100%; height: clamp(120px, 18vw, 190px); overflow: visible; }
+.market-grid, .market-price-line, .market-cursor { fill: none; vector-effect: non-scaling-stroke; }
+.market-grid { stroke: var(--treasury-rule); }
+.market-price-line { stroke: var(--chart-usdc); stroke-width: 2; }
+.market-cursor { stroke: var(--treasury-secondary); stroke-dasharray: 3 4; opacity: .7; }
+.market-dot { fill: var(--chart-usdc); }
+.market-scrubber { width: 100%; margin: .6rem 0 .15rem; accent-color: var(--chart-usdc); }
+.operations-answer-source { display: block; margin-top: .35rem; color: var(--treasury-secondary); }
 @media (max-width: 720px) {
   .operations-charts { grid-template-columns: minmax(0,1fr); }
 }

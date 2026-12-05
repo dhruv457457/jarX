@@ -5,6 +5,7 @@ import { formatUnits, type Address } from "viem";
 import type { Operations } from "../../lib/operations";
 import { OperationsCharts } from "./operations-charts";
 import { OperationsChat } from "./operations-chat";
+import { MarketChart } from "./market-chart";
 
 const endpoint = "/api/workspace/operations";
 const amount = (value:string) => formatUnits(BigInt(value),6);
@@ -76,6 +77,7 @@ export function TreasuryOperations({owner,revision,onChecked}:{owner:Address;rev
       </div>
       <OperationsChat owner={owner} />
     </div>
+    <MarketChart />
     {error && <p role="alert" className="setup-error">{error} <button type="button"
       onClick={()=>setRetry(value=>value+1)}>Retry</button></p>}
     {!data && !error && <p role="status">Loading verified treasury activity…</p>}
