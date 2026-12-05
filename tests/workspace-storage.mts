@@ -10,7 +10,7 @@ import { claim, attach, workspaceState, startJob, recordSubmission, recordSwap, 
   feeCheckpoint, saveFeeWindow, indexedFees,
   recordPayout, payoutActivity, latestBuyerReview, saveBuyerReview, withBuyerLock,
   treasuryAgent, saveTreasuryRule, saveTreasuryDecision, deliveryHistory, recordDelivery, deliveryInTransit, withDeliveryOperator,
-  availableConversion, linkDeliveryConversion, recordConversion } from "../lib/workspace-store";
+  availableConversion, linkDeliveryConversion, recordConversion, incomingDecisions, saveIncomingDecision } from "../lib/workspace-store";
 import { assessTreasury, parseTreasuryRule } from "../lib/treasury-policy";
 import { createServer } from "node:net";
 
@@ -138,6 +138,10 @@ try {
     assert.equal(operator.pending,null);
     await operator.save(queued);
     await withDeliveryOperator(b,async()=>assert.fail("A second worker obtained the same operator lock"));
+    await withDeliveryOperator(b,async incoming=>{
+      assert.equal(incoming.pending,null);
+      await incoming.save({...queued,hash:mintHash,ruleRevision:null});
+    },11155111);
   });
   assert.equal(await deliveryInTransit(a),true);
   assert.equal(await deliveryInTransit(b),false);
@@ -146,6 +150,14 @@ try {
     await operator.clear();
   });
   assert.equal(await deliveryInTransit(a),false);
+  await withDeliveryOperator(b,async incoming=>{
+    assert.equal(incoming.pending?.hash,mintHash);
+    await incoming.clear();
+  },11155111);
+  const outcome = {state:"wait",reason:"The delivery is above the cost limit.",checkedAt:123,amount:"1000000",circleFee:"62000"} as const;
+  await saveIncomingDecision(a,outcome);
+  assert.deepEqual(await incomingDecisions(a),[outcome]);
+  assert.deepEqual(await incomingDecisions(b),[]);
   console.log("PASS migrations twice, wallet isolation, concurrent setup, lease and durable hash");
 } finally {
   await client.end();

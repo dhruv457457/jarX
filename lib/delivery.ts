@@ -136,14 +136,14 @@ export async function inspectDelivery(owner:Address,sourceHash:Hex,destinationHa
   if (!sourceReceipt) return {state:"source_pending"} as const;
   if (sourceReceipt.status !== "success") return {state:"source_failed"} as const;
   let source = deliverySource(sourceReceipt.logs,owner,route);
-  if (!source && route === "base-ethereum") {
+  if (!source && route !== "arc-base") {
     const events = parseEventLogs({abi:deliveryPermissionAbi,eventName:"DeliveryRequested",logs:sourceReceipt.logs,strict:true})
       .filter(event=>isAddressEqual(event.args.owner,owner));
     if (events.length === 1) {
       const event = events[0];
-      const deployment = await permissionDeployment();
+      const deployment = await permissionDeployment(undefined,route);
       if (deployment && isAddressEqual(event.address,deployment.address)) {
-        const evidence = deliverySource(sourceReceipt.logs,deployment.address);
+        const evidence = deliverySource(sourceReceipt.logs,deployment.address,route);
         if (evidence && evidence.amount === String(event.args.amount) && evidence.maxFee === String(event.args.maxFee) &&
             isAddressEqual(evidence.recipient,event.args.recipient)) source = evidence;
       }

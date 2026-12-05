@@ -22,6 +22,7 @@
     "test:delivery": "tsx tests/delivery.mts",
     "fees:watch": "node --env-file=.env.local --import tsx scripts/fee-index.mts",
     "delivery:watch": "node --env-file=.env.local --import tsx scripts/delivery-worker.mts",
+    "incoming:watch": "node --env-file=.env.local --import tsx scripts/incoming-delivery-worker.mts",
     "treasury:watch": "node --env-file=.env.local --import tsx scripts/treasury-agent.mts --watch"
   },
   "dependencies": {

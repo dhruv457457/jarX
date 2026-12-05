@@ -10,13 +10,14 @@ interface ICircleDeliveryMessenger {
         bytes32 caller, uint256 maxFee, uint32 finality, bytes calldata hook) external;
 }
 
-/// @notice A non-custodial Base Sepolia allowance for standard Circle delivery to Ethereum Sepolia.
+/// @notice A non-custodial allowance for standard Circle delivery between Base and Ethereum Sepolia.
 contract TreasuryDeliveryPermission is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
     IERC20 public immutable asset;
     ICircleDeliveryMessenger public immutable messenger;
     address public immutable operator;
+    uint32 public immutable destinationDomain;
     bytes32 private constant FORWARD_HOOK = bytes32("cctp-forward");
 
     struct Permission {
@@ -40,6 +41,7 @@ contract TreasuryDeliveryPermission is ReentrancyGuard {
         asset = token;
         messenger = circle;
         operator = executor;
+        destinationDomain = block.chainid == 11155111 ? 6 : 0;
     }
 
     function authorize(address recipient, uint128 limit, uint48 expiresAt, uint16 maxFeeBps) external {
@@ -69,7 +71,7 @@ contract TreasuryDeliveryPermission is ReentrancyGuard {
         grant.remaining -= amount;
         asset.safeTransferFrom(owner, address(this), amount);
         asset.forceApprove(address(messenger), amount);
-        messenger.depositForBurnWithHook(amount, 0, bytes32(uint256(uint160(recipient))), address(asset), bytes32(0),
+        messenger.depositForBurnWithHook(amount, destinationDomain, bytes32(uint256(uint160(recipient))), address(asset), bytes32(0),
             maxFee, 2000, abi.encodePacked(FORWARD_HOOK));
         asset.forceApprove(address(messenger), 0);
         emit DeliveryRequested(owner, recipient, amount, maxFee);

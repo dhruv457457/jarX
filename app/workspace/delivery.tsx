@@ -339,5 +339,6 @@ export function TreasuryDelivery({owner,proposal,historyRefresh,destinationVault
       </div>
     </div>
     {!destinationVault && <DeliveryAuthorization owner={owner} />}
+    {route === "ethereum-base" && <DeliveryAuthorization owner={owner} route={route} vault={destinationVault} />}
   </section>;
 }

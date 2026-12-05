@@ -9,6 +9,7 @@ import type { TreasuryDecision, TreasuryRule } from "./treasury-policy";
 import { pendingDeliveryStates, type DeliveryRecord, type DeliveryRoute } from "./delivery-types";
 import type { SwapRun } from "./swap-run-types";
 import type { ConversionReceipt } from "./conversion-types";
+import type { IncomingDecision } from "./delivery-permission-types";
 
 const poolSlot = globalThis as typeof globalThis & { jarxPool?: Pool };
 function database() {
@@ -158,7 +159,23 @@ export async function saveTreasuryRule(owner:Address,rule:TreasuryRule) {
 export async function deliveryInTransit(owner:Address) {
   return (await database().query(`SELECT 1 FROM jarx.deliveries WHERE workspace_id=${scope}
     AND route='base-ethereum' AND state IN ('source_pending','waiting_attestation','ready_to_mint','destination_pending')
-    UNION ALL SELECT 1 FROM jarx.delivery_submissions WHERE owner=$1 LIMIT 1`,[owner.toLowerCase()])).rowCount === 1;
+    UNION ALL SELECT 1 FROM jarx.delivery_submissions WHERE owner=$1 AND chain_id=84532 LIMIT 1`,[owner.toLowerCase()])).rowCount === 1;
+}
+
+export async function incomingInTransit(owner:Address) {
+  return (await database().query(`SELECT 1 FROM jarx.deliveries WHERE workspace_id=${scope}
+    AND route='ethereum-base' AND state=ANY($2::text[]) LIMIT 1`,[owner.toLowerCase(),pendingDeliveryStates])).rowCount === 1;
+}
+
+export async function saveIncomingDecision(owner:Address,decision:IncomingDecision) {
+  await database().query(`INSERT INTO jarx.incoming_delivery_decisions (workspace_id,decision)
+    VALUES (${scope},$2)`,[owner.toLowerCase(),decision]);
+}
+
+export async function incomingDecisions(owner:Address):Promise<IncomingDecision[]> {
+  const {rows} = await database().query<{decision:IncomingDecision}>(`SELECT decision FROM jarx.incoming_delivery_decisions
+    WHERE workspace_id=${scope} ORDER BY id DESC LIMIT 8`,[owner.toLowerCase()]);
+  return rows.map(row=>row.decision);
 }
 
 export async function enabledDeliveryRules() {
@@ -183,31 +200,28 @@ export async function deliveryPendingRows(after?:DeliveryCursor) {
 type DeliverySubmission = {owner:Address;hash:Hex;raw:Hex;deadline:number;ruleRevision:number|null};
 export async function withDeliveryOperator(operator:Address, work:(store:{
   pending:DeliverySubmission|null;save:(submission:DeliverySubmission)=>Promise<void>;clear:()=>Promise<void>;
-})=>Promise<void>) {
+})=>Promise<void>,chain:number=baseTestId) {
   const db = await database().connect();
   const key = operator.toLowerCase();
-  let locked = false;
+  let discard = false;
   try {
-    const {rows:[lock]} = await db.query("SELECT pg_try_advisory_lock(hashtextextended($1,9075)) AS locked",[key]);
+    await db.query("BEGIN");
+    const {rows:[lock]} = await db.query("SELECT pg_try_advisory_xact_lock(hashtextextended($1,9077)) AS locked",[key+":"+chain]);
     if (!lock.locked) return;
-    locked = true;
     const {rows:[row]} = await db.query(`SELECT owner,source_hash AS hash,signed_transaction AS raw,deadline::float8,rule_revision AS "ruleRevision"
-      FROM jarx.delivery_submissions WHERE operator=$1`,[key]);
+      FROM jarx.delivery_submissions WHERE operator=$1 AND chain_id=$2`,[key,chain]);
     await work({pending:row??null,
       async save({owner,hash,raw,deadline,ruleRevision}) {
-        await db.query(`INSERT INTO jarx.delivery_submissions (operator,owner,source_hash,signed_transaction,deadline,rule_revision)
-          VALUES ($1,$2,$3,$4,$5,$6)`,[key,owner.toLowerCase(),hash,raw,deadline,ruleRevision]);
+        await database().query(`INSERT INTO jarx.delivery_submissions (operator,owner,source_hash,signed_transaction,deadline,rule_revision,chain_id)
+          VALUES ($1,$2,$3,$4,$5,$6,$7)`,[key,owner.toLowerCase(),hash,raw,deadline,ruleRevision,chain]);
       },
-      async clear() { await db.query("DELETE FROM jarx.delivery_submissions WHERE operator=$1",[key]); },
+      async clear() { await database().query("DELETE FROM jarx.delivery_submissions WHERE operator=$1 AND chain_id=$2",[key,chain]); },
     });
   } finally {
-    let unlocked = !locked;
     try {
-      if (locked) {
-        const {rows:[row]} = await db.query("SELECT pg_advisory_unlock(hashtextextended($1,9075)) AS unlocked",[key]);
-        unlocked = Boolean(row.unlocked);
-      }
-    } finally { db.release(!unlocked); }
+      await db.query("ROLLBACK");
+    } catch { discard = true; }
+    db.release(discard);
   }
 }
 

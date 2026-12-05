@@ -314,6 +314,8 @@ try {
   await page.getByRole("link",{name:"Ethereum Sepolia WETH → USDC"}).click();
   await expect(ethConversion).toBeVisible();
   await expect(ethDelivery.getByLabel("Base Sepolia payout vault")).toHaveValue(lockedVault);
+  await ethDelivery.getByText("Automatic settlement to Base",{exact:true}).click();
+  await expect(ethDelivery.getByText("Automatic settlement needs a verified Ethereum Sepolia permission deployment.")).toBeVisible();
   await ethConversion.getByLabel("Amount in test WETH").fill("0.0000002");
   await ethConversion.getByRole("button",{name:"Get conversion quote"}).click();
   await expect(ethConversion.getByRole("status")).toContainText("Wait. Estimated route costs");

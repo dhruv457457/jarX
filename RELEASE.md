@@ -33,6 +33,16 @@ The README links a verified public Base swap, sale and claim, and a public Base-
 
 Arc-to-Base needs a live destination receipt once the 1Shot Arc gas estimator responds.
 
+## Authorize automatic Ethereum-to-Base settlement
+
+Use **Activity → Delivery tracker → Ethereum → Base → Automatic settlement to Base**. The collector signs a grant with a cumulative USDC cap, a cost limit, an expiry, and the workspace’s fixed Base vault. Then the collector approves the displayed USDC allowance on Ethereum Sepolia. **Revoke on Ethereum Sepolia** stops further operator spending even if an ERC-20 allowance remains.
+
+- Set `JARX_INCOMING_DEPLOYER_KEY` and `JARX_INCOMING_OPERATOR_ADDRESS` for a funded Sepolia deployer and a project operator. Build with `forge build contracts/src/TreasuryDeliveryPermission.sol`. Preview deployment with `npm run deploy:delivery -- --incoming`. Add `--execute` after reviewing the gas estimate. The resulting Ethereum Sepolia manifest is verified by the web app and worker.
+- Configure `JARX_INCOMING_OPERATOR_PRIVATE_KEY` and apply the migrations. Run `npm run incoming:watch -- --owner COLLECTOR --once` to record a read-only decision. With a live grant and funded operator, `npm run incoming:watch -- --owner COLLECTOR --execute` checks every five minutes and tracks its submissions. Docker Compose also offers the `incoming-operator` profile with `JARX_INCOMING_OWNER`.
+- The agent waits if the available USDC, grant, or estimated all-in cost fails its checks. The operator funds Ethereum gas and the source amount covers Circle fees. The contract enforces the grant and Circle fee cap, and the worker adds an Ethereum gas estimate before signing. The Base vault updates after a verified destination credit. The collector signs withdrawals in 1Shot.
+
+The Ethereum Sepolia permission deployment and a public incoming delivery must both be verified before calling this pilot live. The permission grant is a JarX contract transaction. [1Shot delegation support](https://1shotapi.com/docs/embedded-wallet/delegations) · [Circle forwarding](https://developers.circle.com/cctp/concepts/forwarding-service)
+
 ## Record a Base Sepolia swap run
 
 Use a dedicated project trader and basket buyer. Put their keys in the ignored environment with `JARX_RECORDING_TRADER_KEY` and `JARX_RECORDING_BUYER_KEY`. Set `JARX_RECORDING_OWNER` to the collector wallet that owns the recording treasury. The collector signs claims with 1Shot.
