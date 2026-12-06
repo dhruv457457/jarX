@@ -4,19 +4,20 @@
 
 <h1 align="center">JarX</h1>
 
-<p align="center"><strong>Your app earns fees in WETH, PEPE, and tokens you’ve never heard of. JarX agents manage them across chains, hold what needs review, and settle eligible fees into USDC you can claim.</strong></p>
+<p align="center"><strong>JarX collects your app’s fees in on-chain jars, and its agents automatically check prices and costs so eligible fees can settle into USDC you can claim.</strong></p>
 
 <p align="center">
   <a href="https://jar-x.vercel.app/">Live demo</a> ·
   <a href="https://jar-x.vercel.app/#release">Interactive release replay</a> ·
   <a href="#verified-on-chain">On-chain proof</a> ·
   <a href="#uniswap-integration">Uniswap integration</a> ·
+  <a href="#testnet-contract-addresses">Contract addresses</a> ·
   <a href="#run-locally">Run locally</a>
 </p>
 
-A swap app can earn fees in WETH on Base, WETH on Ethereum, and USDC on Arc. Those balances sit in different places, and a collector has to decide what to sell, what to bridge, and when a payout is worth the cost.
+An app can earn fees in WETH, PEPE, or tokens its treasury has never seen. JarX brings fee activity on **Base Sepolia, Ethereum Sepolia, and Arc Testnet** into one workspace. On Base, fees can go directly into a jar. On Ethereum and Arc, the app can route fees to the connected wallet or a supported saved jar.
 
-**JarX gives fee collectors one workspace to trace deposits, compare settlement routes, and claim USDC from an owner-controlled Base vault.** Rex explains the next step from quotes, balances, and receipts. Workers can execute eligible actions under the permissions the collector signs.
+Rex explains what to sell, what to bridge, and what to hold for review using quotes, balances, and receipts. Configured workers can act within the limits the owner signs. When USDC reaches the Base payout vault, the owner can claim it.
 
 ## Demo walkthrough
 
@@ -45,6 +46,27 @@ JarX uses Uniswap for **swap execution, pricing, and fee-basket settlement**. Th
 | **Uniswap v4 on Arc Testnet** | Quotes USDC → EURC and builds the swap with a USDC app fee. The quote and fee logic were checked against public testnet state in simulation. | [Arc pool and swap encoding](./lib/arc-swap.ts) · [Arc integration test](./tests/arc-swap.mts) |
 | **Uniswap TJAR** | The Base collector factory provisions a fee jar and releaser from pinned upstream TJAR code. A basket purchase releases selected assets and directs payment to the collector’s USDC vault. | [Pinned upstream build](./scripts/prepare-contracts.mjs) · [Collector factory](./contracts/src/CollectorTreasuryFactory.sol) · [Fork test](./contracts/fork/TjarIntegration.t.sol) |
 | **Uniswap v3 for treasury operations** | Quotes WETH for basket pricing, lets the buyer resell verified WETH it acquired, and supports WETH → USDC conversion before Ethereum-to-Base delivery. | [Buyer quote](./lib/buyer.ts) · [Resale](./lib/buyer-resale.ts) · [Conversion](./lib/conversion.ts) |
+
+## 1Shot Wallet and account abstraction
+
+Collectors use the embedded **1Shot Wallet** to connect with a passkey, switch networks, and approve treasury setup, swaps, claims, and permission changes. On supported networks, 1Shot uses **EIP-7702 account abstraction** to give the same wallet address smart-account behavior. Its relayer can quote gas in an accepted stablecoin, such as test USDC on Base Sepolia. [Wallet integration](./app/wallet.tsx) · [1Shot wallet architecture](https://1shotapi.com/docs/embedded-wallet/architecture)
+
+To enable automation, the owner signs a JarX contract grant in 1Shot. The managed settlement grant sets the minimum batch, total USDC cap, and expiry. The contract fixes the payout to the owner’s registered vault, and the owner can revoke the grant. [Managed settlement contract](./contracts/src/ManagedFeeJarFactory.sol) · [Cross-chain delivery permission](./contracts/src/TreasuryDeliveryPermission.sol)
+
+## Testnet contract addresses
+
+| Network | Contract | Address |
+| --- | --- | --- |
+| **Base Sepolia** · 84532 | JarX collector treasury factory | [`0x4CA057DE101C32547778Bf64eA6997A2CE71Eb0B`](https://sepolia.basescan.org/address/0x4CA057DE101C32547778Bf64eA6997A2CE71Eb0B) |
+| Base Sepolia | JarX managed fee jar factory | [`0x995d48f2F5a88869Ceea67a97013D2710981A5e0`](https://sepolia.basescan.org/address/0x995d48f2F5a88869Ceea67a97013D2710981A5e0) |
+| Base Sepolia | JarX delivery permission | [`0x408861BC75bf26458A2B628977b9e311645AfDB2`](https://sepolia.basescan.org/address/0x408861BC75bf26458A2B628977b9e311645AfDB2) |
+| Base Sepolia | Uniswap Universal Router | [`0x492E6456D9528771018DeB9E87ef7750EF184104`](https://sepolia.basescan.org/address/0x492E6456D9528771018DeB9E87ef7750EF184104) |
+| **Ethereum Sepolia** · 11155111 | Uniswap Universal Router | [`0x3a9d48ab9751398bbfa63ad67599bb04e4bdf98b`](https://sepolia.etherscan.io/address/0x3a9d48ab9751398bbfa63ad67599bb04e4bdf98b) |
+| Ethereum Sepolia | Uniswap v3 WETH/USDC pool | [`0x3289680dd4d6c10bb19b899729cda5eef58aeff1`](https://sepolia.etherscan.io/address/0x3289680dd4d6c10bb19b899729cda5eef58aeff1) |
+| **Arc Testnet** · 5042002 | Uniswap Universal Router | [`0x4fca4a51ab4f23a7447b3284fbd7d73289a89fb1`](https://testnet.arcscan.app/address/0x4fca4a51ab4f23a7447b3284fbd7d73289a89fb1) |
+| Arc Testnet | Uniswap v4 PoolManager | [`0x8366a39cc670b4001a1121b8f6a443a643e40951`](https://testnet.arcscan.app/address/0x8366a39cc670b4001a1121b8f6a443a643e40951) |
+
+Base Sepolia has JarX’s published treasury, managed jar, and delivery deployments. The Ethereum Sepolia and Arc rows link the Uniswap contracts JarX integrates on those networks. [Deployment manifests](./deployments) · [Swap venue configuration](./lib/swap-types.ts) · [Arc venue configuration](./lib/arc-swap.ts)
 
 ## Verified on-chain
 
