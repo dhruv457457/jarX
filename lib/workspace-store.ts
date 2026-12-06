@@ -14,7 +14,7 @@ import type { SettlementDecision } from "./settlement-decision";
 import type { BuyerResaleActivity, BuyerResaleLot } from "./buyer-resale";
 
 const poolSlot = globalThis as typeof globalThis & { jarxPool?: Pool };
-function database() {
+export function database() {
   if (!process.env.DATABASE_URL) throw new Error("Missing workspace database.");
   return poolSlot.jarxPool ??= new Pool({ connectionString: process.env.DATABASE_URL, max: 4, connectionTimeoutMillis: 6000,
     idleTimeoutMillis: 20000, statement_timeout: 6000, allowExitOnIdle: true });

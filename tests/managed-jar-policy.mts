@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import {decodeFunctionData,zeroAddress} from "viem";
+import {managedJarAbi,managedJarCall} from "../lib/managed-jar-types";
+import {assessManagedJar} from "../lib/managed-jar-policy";
+assert.throws(()=>managedJarCall(zeroAddress,"authorize"),/grant/);
+assert.throws(()=>managedJarCall(zeroAddress,"authorize",{budget:"1",minimum:"2",expiresAt:100,revision:"0"}),/limits/);
+assert.throws(()=>managedJarCall(zeroAddress,"authorize",{budget:"1",minimum:"1",expiresAt:100,revision:"-1"}),/grant/);
+const data=managedJarCall(zeroAddress,"authorize",{budget:"100",minimum:"10",expiresAt:100,revision:"0"}).data;
+assert.equal(decodeFunctionData({abi:managedJarAbi,data}).functionName,"authorize");
+const rule={remaining:100n,minimum:10n,expiresAt:100};
+assert.equal(assessManagedJar(9n,rule,99).state,"waiting");
+assert.equal(assessManagedJar(110n,rule,99).amount,100n);
+assert.equal(assessManagedJar(10n,rule,100).state,"waiting");
+assert.equal(assessManagedJar(100n,{...rule,remaining:9n},99).state,"waiting");
+assert.equal(assessManagedJar(100n,{...rule,expiresAt:0,minimum:0n},99).state,"waiting");
+console.log("PASS managed authorization encoding and settlement policy");

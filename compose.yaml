@@ -72,3 +72,11 @@ services:
       <<: *network-env
       JARX_INCOMING_OPERATOR_PRIVATE_KEY: ${JARX_INCOMING_OPERATOR_PRIVATE_KEY:-}
     command: ["node","--import","tsx","scripts/incoming-delivery-worker.mts","--owner","${JARX_INCOMING_OWNER:-}","--execute"]
+
+  managed-operator:
+    <<: *worker
+    profiles: ["managed-operator"]
+    environment:
+      <<: *network-env
+      JARX_MANAGED_OPERATOR_PRIVATE_KEY: ${JARX_MANAGED_OPERATOR_PRIVATE_KEY:-}
+    command: ["node","--import","tsx","scripts/managed-jar-worker.mts","--execute"]

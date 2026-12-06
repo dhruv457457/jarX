@@ -53,6 +53,12 @@ Use **Activity → Delivery tracker → Ethereum → Base → Automatic settleme
 
 The Ethereum Sepolia permission deployment and a public incoming delivery must both be verified before calling this pilot live. The permission grant is a JarX contract transaction. [1Shot delegation support](https://1shotapi.com/docs/embedded-wallet/delegations) · [Circle forwarding](https://developers.circle.com/cctp/concepts/forwarding-service)
 
+## Managed Base fee jars
+
+The managed-jar backend needs a verified `managed-jar-factory-base-sepolia.json` manifest, a dedicated funded `JARX_MANAGED_OPERATOR_PRIVATE_KEY` and the current database migrations. It uses a distinct signer from the Base-to-Ethereum operator. The optional Compose profile is `managed-operator`. The public factory deployment and dashboard controls are still pending.
+
+After preparing the local contract fixtures and running `forge test --match-contract ManagedFeeJarFactoryTest`, use `npm run test:managed-worker` to exercise the worker against a disposable Base Sepolia chain and database. The test drops a signed transaction, restarts the worker, waits for the deadline to finalize with the nonce still unused, and verifies a single vault credit and both jar reports.
+
 ## Record a Base Sepolia swap run
 
 Use a dedicated project trader and basket buyer. Put their keys in the ignored environment with `JARX_RECORDING_TRADER_KEY` and `JARX_RECORDING_BUYER_KEY`. Set `JARX_RECORDING_OWNER` to the collector wallet that owns the recording treasury. The collector signs claims with 1Shot.
