@@ -27,42 +27,56 @@ async function canRetireDroppedIntent({client,operator}:ManagedDeployment,intent
   return finalizedNonce===intent.nonce && latestNonce===intent.nonce && pendingNonce===intent.nonce;
 }
 
+const pause=(milliseconds:number)=>new Promise(resolve=>setTimeout(resolve,milliseconds));
+function rateLimited(error:unknown) {
+  const message=error instanceof Error ? `${error.message} ${String(error.cause ?? "")}` : String(error);
+  return /429|too many requests|rate limit/i.test(message);
+}
+
 async function indexJar(deployment:ManagedDeployment,owner:Address,jar:Address,created:bigint,head:bigint) {
   const {client}=deployment;
   const checkpoint=await feeCheckpoint(owner,baseTestId,jar);
-  let next=checkpoint===undefined ? created : BigInt(checkpoint);
+  const next=checkpoint===undefined ? created : BigInt(checkpoint);
   const safe=head-8n;
   if (next>safe) return {indexedThrough:checkpoint===undefined ? null : String(next-1n),scanComplete:checkpoint!==undefined && next>safe};
-  // Catch up several bounded windows per check so public-chain gaps do not hide deposits.
-  for (let window=0;window<64 && next<=safe;window++) {
-    const previous=checkpoint===undefined && window===0 ? undefined : String(next);
-    const from=next-8n>created ? next-8n : created;
-    let through=next+127n<safe ? next+127n : safe;
-    for (;;) {
-      try {
-        const anchor=await client.getBlock({blockNumber:through});
-        // Small windows allow RPCs with limited log ranges to serve this scan.
-        const logs=await client.getLogs({event:transfer,args:{to:jar},fromBlock:from,toBlock:through,strict:true});
-        if ((await client.getBlock({blockNumber:through})).hash!==anchor.hash) throw new Error("Fee scan changed.");
-        await saveFeeWindow(owner,baseTestId,jar,previous,from,through,logs.filter(log=>!log.removed && log.args.value>0n).map(log=>({
-          hash:log.transactionHash,index:log.logIndex,block:String(log.blockNumber),blockHash:log.blockHash,token:log.address,amount:String(log.args.value),
-        })));
-        next=through+1n;
-        break;
-      } catch(error) {
-        if (through===next) throw error;
-        through=next+(through-next)/2n;
+  // Leave time for the current balance and settlement check.
+  const from=next-8n>created ? next-8n : created;
+  let through=next+127n<safe ? next+127n : safe;
+  let throttled=0;
+  if (process.env.JARX_DEBUG_SCAN==="1") console.log("SCAN",owner,jar,String(next),String(from),String(through),String(safe));
+  for (;;) {
+    let logs;
+    try {
+      const anchor=await client.getBlock({blockNumber:through});
+      // Small windows allow RPCs with limited log ranges to serve this scan.
+      logs=await client.getLogs({event:transfer,args:{to:jar},fromBlock:from,toBlock:through,strict:true});
+      if ((await client.getBlock({blockNumber:through})).hash!==anchor.hash) throw new Error("Fee scan changed.");
+    } catch(error) {
+      if (rateLimited(error) && throttled<2) {
+        throttled+=1;
+        await pause(500*throttled);
+        continue;
       }
+      if (rateLimited(error) || through===next) throw error;
+      through=next+(through-next)/2n;
+      continue;
     }
+    await saveFeeWindow(owner,baseTestId,jar,checkpoint,from,through,logs.filter(log=>!log.removed && log.args.value>0n).map(log=>({
+      hash:log.transactionHash,index:log.logIndex,block:String(log.blockNumber),blockHash:log.blockHash,token:log.address,amount:String(log.args.value),
+    })));
+    break;
   }
   const saved=await feeCheckpoint(owner,baseTestId,jar);
   return {indexedThrough:saved===undefined ? null : String(BigInt(saved)-1n),scanComplete:saved!==undefined && BigInt(saved)>safe};
 }
 
-export async function checkManagedOwner(deployment:ManagedDeployment,proof:TreasuryProof,account:PrivateKeyAccount) {
+export type ManagedCheckSummary = {owner:Address;state:ManagedJarReport["state"];reason:string;balance:string|null};
+export async function checkManagedOwner(deployment:ManagedDeployment,proof:TreasuryProof,account:PrivateKeyAccount):Promise<ManagedCheckSummary|null> {
   const {client,factory,operator}=deployment; const owner=proof.collector;
   if (!isAddressEqual(account.address,operator)) throw new Error("Managed operator mismatch.");
+  let checked=false;
   await withManagedOperator(operator,async store=>{
+    checked=true;
     try {
       let snapshot=await managedSnapshot(deployment,owner,proof);
       const portfolio=snapshot.portfolio;
@@ -171,4 +185,7 @@ export async function checkManagedOwner(deployment:ManagedDeployment,proof:Treas
       throw error;
     }
   });
+  if (!checked) return null;
+  const auto=(await managedReports(owner,factory)).find(report=>report.kind==="auto");
+  return auto ? {owner,state:auto.state,reason:auto.reason,balance:auto.balance} : null;
 }

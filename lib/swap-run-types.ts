@@ -14,6 +14,7 @@ export type RunPlan = {
   allowances?: RunAllowance[];
 } & (
   {chain?:84532;buyer:Address;price:string;payout:string;buyerGasCap:string;releaseNonce:string;buyerCost:string}
+  | {chain?:84532;managed:"auto" | "hold"}
   | {chain:11155111 | 5042002;bridgeFee?:string}
 );
 export type SwapRun = {

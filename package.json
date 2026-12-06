@@ -26,6 +26,7 @@
     "incoming:watch": "node --env-file=.env.local --import tsx scripts/incoming-delivery-worker.mts",
     "managed:watch": "node --env-file=.env.local --import tsx scripts/managed-jar-worker.mts --execute",
     "test:managed-policy": "tsx tests/managed-jar-policy.mts",
+    "test:managed-actions": "tsx tests/managed-jar-actions.mts",
     "test:managed-worker": "tsx tests/managed-jar-worker.mts",
     "treasury:watch": "node --env-file=.env.local --import tsx scripts/treasury-agent.mts --watch"
   },

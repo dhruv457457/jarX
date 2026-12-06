@@ -19,6 +19,14 @@ export const managedJarAbi = parseAbi([
 export const managedJarActions = ["create","authorize","revoke"] as const;
 export type ManagedJarAction = typeof managedJarActions[number];
 export type ManagedJarGrant = {budget:string; minimum:string; expiresAt:number; revision:string};
+export type ManagedJarActionState = "submitted"|"confirmed"|"reverted"|"unavailable";
+export type ManagedJarOwnerAction = {
+  hash:Hex; action:ManagedJarAction; state:ManagedJarActionState;
+  block:string|null; checkedAt:string; detail:string;
+};
+export type ManagedJarActionExpectation = {
+  revision?:string; budget?:string; minimum?:string; expiresAt?:number; vault?:Address;
+};
 export type ManagedJarReport = {
   jar:Address; balance:string|null; block:string|null; checkedAt:string;
   chainId:84532; kind:"auto"|"hold"; remaining:string|null; scanComplete:boolean;

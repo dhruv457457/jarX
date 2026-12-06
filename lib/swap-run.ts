@@ -12,6 +12,7 @@ import { arcRecordingCall, arcRecordingCredit, arcRecordingPool, permit2, permit
   recordingDollar, recordingFee, recordingPoolFee, recordingSwap, recordingTokenNames } from "./recording-pools";
 import { getDeliveryQuote } from "./delivery";
 import { sepoliaId, type SourceJarRoute } from "./delivery-types";
+import { managedFeePortfolio } from "./managed-jar";
 import { verifiedSourceJar } from "./source-jar";
 import { networkClient } from "./networks";
 import { quotePool } from "./swap-chain";
@@ -100,11 +101,17 @@ async function planArcRun(trader:Address,jar:Address,vault:Address,amount:bigint
     minimum:[String(minimum)],gasCap:String(arcGasCap),estimatedGas:String(estimatedGas),...bridge};
 }
 
-export async function planSwapRun(config: Config, proof: TreasuryProof,selectedJar?:Address): Promise<RunPlan> {
+export async function planSwapRun(config: Config, proof: TreasuryProof,selectedJar?:Address,
+  destination?:"auto" | "hold"): Promise<RunPlan> {
   const {chain,amount} = config;
   const client = networkClient(chain);
   if (await client.getChainId() !== chain || proof.chainId !== baseTestId) throw new SetupNotice("Verify the recording network and Base treasury.");
-  const jar = chain === baseTestId ? proof.jar : selectedJar;
+  const managed = chain === baseTestId && destination ? await managedFeePortfolio(proof.collector,proof) : null;
+  if (chain === baseTestId && destination && !managed)
+    throw new SetupNotice("Create the managed jars before routing Base fees into them.");
+  const jar = chain === baseTestId
+    ? managed ? (destination === "hold" ? managed.holdJar : managed.settleJar) : proof.jar
+    : selectedJar;
   if (!jar || (chain !== baseTestId && !await verifiedSourceJar(proof.collector,proof.vault,jar,chain===arcTestId ? "arc-base" : "ethereum-base"))) {
     throw new SetupNotice(`Choose an ${chain===arcTestId ? "Arc" : "Ethereum"} jar owned by this wallet and linked to your Base vault.`);
   }
@@ -127,7 +134,8 @@ export async function planSwapRun(config: Config, proof: TreasuryProof,selectedJ
       if (symbol !== recordingTokenNames[index][1] || decimals !== 6) throw new SetupNotice("Verify the configured JarX test tokens.");
       return {address,token,symbol};
     })),
-    config.chain === baseTestId ? baseRunSettlement(config.buyer.address,proof,expectedFees)
+    config.chain === baseTestId ? managed ? {chain:baseTestId as typeof baseTestId,managed:destination!}
+      : baseRunSettlement(config.buyer.address,proof,expectedFees)
       : bridgeTerms(jar,expectedFees,"ethereum-base").then(terms=>({chain:sepoliaId,...terms} as const)),
     client.getBalance({address:trader}),
     Promise.all((separateFee ? [input,usdc] : [usdc]).map(async asset=>{
@@ -230,12 +238,12 @@ async function minedSwapAtNonce(client: ReturnType<typeof networkClient>, addres
 }
 
 export async function changeSwapRun(config: Config, proof: TreasuryProof, action: "start" | "advance" | "stop", id?: string,
-  reviewed?: unknown,selectedJar?:Address):Promise<SwapRun|null> {
+  reviewed?: unknown,selectedJar?:Address,destination?:"auto" | "hold"):Promise<SwapRun|null> {
   return withSwapRunLock(proof.collector,config.trader.address,async (previous,save)=>{
     if (action === "start") {
       if (previous && (previous.state === "running" || previous.state === "waiting" || previous.pending)) return previous;
       if ((previous?.id ?? null) !== (id ?? null)) throw new SetupNotice("The latest run changed. Review the next batch again.");
-      const plan = await planSwapRun(config,proof,selectedJar);
+      const plan = await planSwapRun(config,proof,selectedJar,destination);
       if (reviewed !== planKey(plan)) throw new SetupNotice("The reviewed swap terms changed. Get a fresh preflight.");
       const run: SwapRun = {id:randomUUID(),state:"running",plan,trades:[],spentGas:"0",startedAt:Date.now()};
       await save(run);
@@ -246,7 +254,8 @@ export async function changeSwapRun(config: Config, proof: TreasuryProof, action
     const chain = plan.chain ?? baseTestId;
     if (config.chain !== chain || !isAddressEqual(plan.vault,proof.vault) || !isAddressEqual(plan.trader,config.trader.address) ||
         ("buyer" in plan && (config.chain!==baseTestId || !isAddressEqual(plan.jar,proof.jar) ||
-          !isAddressEqual(plan.buyer,config.buyer.address)))) {
+          !isAddressEqual(plan.buyer,config.buyer.address))) ||
+        ("managed" in plan && (config.chain!==baseTestId || isAddressEqual(plan.jar,proof.jar)))) {
       throw new SetupNotice("Restore this run’s trader, buyer and treasury to continue.");
     }
     if (action === "stop") {
@@ -262,8 +271,12 @@ export async function changeSwapRun(config: Config, proof: TreasuryProof, action
     if (index === recordingSwapCount) {
       if (!("buyer" in plan) || plan.settlementIssue) {
         run.state = "collected";
-        run.reason = !("buyer" in plan) ? "Fees reached your source jar. Review delivery to your Base vault."
-          : "Fees reached your jar. Review the basket for a separate sale.";
+        run.reason = "managed" in plan
+          ? plan.managed === "auto"
+            ? "Fees reached your auto-settle jar. The managed worker settles eligible USDC to your vault."
+            : "Fees reached your hold jar. No operator transfer is permitted from this jar."
+          : !("buyer" in plan) ? "Fees reached your source jar. Review delivery to your Base vault."
+            : "Fees reached your jar. Review the basket for a separate sale.";
         await save(run);
         return run;
       }
@@ -365,6 +378,7 @@ export async function changeSwapRun(config: Config, proof: TreasuryProof, action
 export function planKey(plan: RunPlan) {
   const baseTerms = "buyer" in plan ? [plan.buyer,plan.price,plan.payout,plan.releaseNonce,plan.buyerGasCap] : [];
   return JSON.stringify([plan.chain ?? baseTestId,plan.trader,plan.jar,plan.vault,plan.pools.map(pool=>pool.address),plan.amount,
+    "managed" in plan ? plan.managed : "",
     plan.inputToken ?? (plan.chain===arcTestId ? arcUsdc : recordingNetworks[plan.chain ?? baseTestId].usdc),plan.minimum,plan.gasCap,baseTerms,
     Boolean(plan.settlementIssue),plan.allowances?.map(({token,kind,amount})=>[token,kind,amount]) ?? []]);
 }

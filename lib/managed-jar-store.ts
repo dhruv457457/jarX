@@ -1,5 +1,5 @@
 import type {Address,Hex} from "viem";
-import type {ManagedJarReport,ManagedJarActionRecord} from "./managed-jar-types";
+import type {ManagedJarAction,ManagedJarActionExpectation,ManagedJarOwnerAction,ManagedJarReport,ManagedJarActionRecord} from "./managed-jar-types";
 import type {ManagedJarEvidence} from "./managed-jar-summary";
 import {database} from "./workspace-store";
 
@@ -22,6 +22,27 @@ export async function saveManagedReports(owner:Address,factory:Address,reports:M
 export async function managedReceipts(owner:Address,factory:Address) {
   const {rows}=await database().query<{receipt:ManagedJarActionRecord}>(`SELECT receipt FROM jarx.managed_jar_receipts WHERE workspace_id=${scope} AND factory=$2 ORDER BY recorded_at DESC LIMIT 20`,[owner.toLowerCase(),factory.toLowerCase()]);
   return rows.map(row=>row.receipt);
+}
+export async function managedActions(owner:Address,factory:Address) {
+  const {rows}=await database().query<{record:ManagedJarOwnerAction}>(`SELECT record FROM jarx.managed_jar_actions WHERE workspace_id=${scope} AND factory=$2 ORDER BY submitted_at DESC LIMIT 20`,[owner.toLowerCase(),factory.toLowerCase()]);
+  return rows.map(row=>row.record);
+}
+export async function managedPendingActions(owner:Address,factory:Address) {
+  const {rows}=await database().query<{record:ManagedJarOwnerAction;expected:ManagedJarActionExpectation}>(`SELECT record,expected FROM jarx.managed_jar_actions
+    WHERE workspace_id=${scope} AND factory=$2 AND record->>'state' IN ('submitted','unavailable') ORDER BY checked_at ASC LIMIT 5`,
+  [owner.toLowerCase(),factory.toLowerCase()]);
+  return rows;
+}
+export async function saveManagedAction(owner:Address,factory:Address,action:ManagedJarAction,record:ManagedJarOwnerAction,expected:ManagedJarActionExpectation) {
+  await database().query(`INSERT INTO jarx.managed_jar_actions(workspace_id,factory,hash,action,record,expected)
+    VALUES (${scope},$2,$3,$4,$5,$6) ON CONFLICT(workspace_id,factory,hash)
+    DO UPDATE SET record=excluded.record,expected=excluded.expected,checked_at=now()`,
+  [owner.toLowerCase(),factory.toLowerCase(),record.hash.toLowerCase(),action,record,expected]);
+}
+export async function updateManagedAction(owner:Address,factory:Address,record:ManagedJarOwnerAction) {
+  const result=await database().query(`UPDATE jarx.managed_jar_actions SET record=$4,checked_at=now()
+    WHERE workspace_id=${scope} AND factory=$2 AND hash=$3`,[owner.toLowerCase(),factory.toLowerCase(),record.hash.toLowerCase(),record]);
+  return Boolean(result.rowCount);
 }
 export async function managedOwnerEvidence(owner:Address):Promise<ManagedJarEvidence> {
   const [reports,receipts]=await Promise.all([

@@ -35,21 +35,23 @@ export async function POST(request: NextRequest) {
   if (request.headers.get("origin") !== requestOrigin(request)) return json({error:"Open JarX directly."},403);
   const owner = access(request);
   if (!owner) return json({error:"Reconnect to manage the swap run."},401);
-  const {action,id,reviewed,chain=baseTestId,jar} = (await request.json().catch(()=>null)) ?? {};
+  const {action,id,reviewed,chain=baseTestId,jar,destination} = (await request.json().catch(()=>null)) ?? {};
   if (!["preview","start","advance","stop"].includes(action)) return json({error:"Choose a swap run action."},400);
   if ((action === "advance" || action === "stop") && typeof id !== "string") return json({error:"Choose your current run."},400);
   if (chain!==baseTestId && chain!==sepoliaId && chain!==arcTestId) return json({error:"Choose a supported recording network."},400);
   if (jar!==undefined && (typeof jar!=="string" || !isAddress(jar,{strict:false}))) return json({error:"Choose a valid fee jar."},400);
+  if (destination!==undefined && destination!=="auto" && destination!=="hold") return json({error:"Choose the auto-settle or hold jar."},400);
+  if (destination!==undefined && chain!==baseTestId) return json({error:"Managed fee destinations are only available on Base Sepolia."},400);
   try {
     const config = recordingConfig(owner,chain);
     if (!config) return json({error:"This workspace has no configured project recording wallets and pools."},409);
     const proof = (await workspaceState(owner)).job?.proof;
     if (!proof) return json({error:"Create or recover a Base Sepolia treasury first."},409);
     if (action === "preview") {
-      const plan = await planSwapRun(config,proof,jar ? getAddress(jar.toLowerCase()) : undefined);
+      const plan = await planSwapRun(config,proof,jar ? getAddress(jar.toLowerCase()) : undefined,destination);
       return json({plan,reviewed:planKey(plan)});
     }
-    const run = await changeSwapRun(config,proof,action,id,reviewed,jar ? getAddress(jar.toLowerCase()) : undefined);
+    const run = await changeSwapRun(config,proof,action,id,reviewed,jar ? getAddress(jar.toLowerCase()) : undefined,destination);
     if (!run) return json({busy:true,run:visibleSwapRun(await readSwapRun(owner))});
     return json({run:visibleSwapRun(run),...(action === "start" ? {history:(await recentSwapRuns(owner)).map(visibleSwapRun)} : {})});
   } catch (error) {

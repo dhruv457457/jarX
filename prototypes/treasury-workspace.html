@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111113">
+  <title>JarX · Treasury workspace prototype</title>
+  <link rel="stylesheet" href="treasury-workspace.css">
+  <script defer src="assets/chart.umd.js"></script>
+  <script defer src="treasury-workspace.js"></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <aside class="rail">
+    <a class="brand" href="#treasury" aria-label="JarX treasury"><img src="../public/jarx-mark.svg" alt="" width="27" height="27">JarX</a>
+    <nav aria-label="Workspace" id="navigation">
+      <a href="#treasury" data-icon="vault">Treasury</a>
+      <a href="#agents" data-icon="activity">Agents</a>
+      <a href="#activity" data-icon="clock">Activity</a>
+    </nav>
+    <small class="rail-foot">Prototype · Offline</small>
+  </aside>
+  <div class="shell">
+    <header class="topbar">
+      <span class="environment"><i></i> Testnet demo</span>
+      <details class="account" id="account">
+        <summary id="account-label"></summary>
+        <div class="account-menu" id="account-menu"></div>
+      </details>
+    </header>
+    <main id="content" tabindex="-1"></main>
+  </div>
+  <dialog id="panel" class="panel" aria-labelledby="panel-title">
+    <header class="panel-head">
+      <div><small id="panel-context"></small><h2 id="panel-title" tabindex="-1"></h2></div>
+      <button type="button" class="icon-button" data-action="close" aria-label="Close details" data-icon="close"></button>
+    </header>
+    <div id="panel-content" class="panel-content"></div>
+  </dialog>
+  <div class="toast" id="toast" role="status"></div>
+  <noscript>This interactive prototype needs JavaScript enabled.</noscript>
+</body>
+</html>

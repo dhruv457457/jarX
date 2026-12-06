@@ -43,6 +43,17 @@ export function OperationsCharts({ operations, network, onNetwork, projectRuns }
   const formatFee = (amount:bigint) => formatUnits(amount,showProjectFees ? 6 : 18);
 
   const receipts = operations.latest.filter(receipt => receipt?.chain === chain);
+  const receiptRows = [
+    ...runReceipts.map(trade => ({ hash: trade.hash, time: trade.time ?? 0,
+      symbol: trade.symbol, label: trade.symbol + " project swap fee", amount: formatUnits(BigInt(trade.fee),6) + " USDC" })),
+    ...receipts.flatMap(receipt => receipt ? [{ hash: receipt.hash, time: receipt.time,
+      symbol: venue.wrappedSymbol, label: "Swap fee", amount: formatEther(BigInt(receipt.fee)) + " " + venue.wrappedSymbol }] : []),
+  ].sort((a, b) => b.time - a.time);
+  const receiptRow = (receipt: (typeof receiptRows)[number]) => <a key={receipt.hash} className="desk-receipt-row"
+    href={venue.explorer + "/tx/" + receipt.hash} target="_blank" rel="noreferrer">
+    <span><TokenMark symbol={receipt.symbol} /> {receipt.label}</span>
+    <strong>{receipt.amount} ↗</strong>
+  </a>;
   const balance = operations.balances.find(item => item.chain === chain);
   return <div className="desk-network-workbench">
     <div className="desk-control-row"><h2>{networkNames[network]} holdings</h2>
@@ -63,7 +74,7 @@ export function OperationsCharts({ operations, network, onNetwork, projectRuns }
     <section className="treasury-panel fee-chart" aria-labelledby="fee-chart-title">
       <div className="operations-chart-head">
         <div><h3 id="fee-chart-title">Fees collected</h3><p>Verified swap fees by day · UTC</p></div>
-        <label className="operations-network">Fee network
+        <label className="operations-network"><span className="desk-sr">Fee network</span>
           <select value={chain} onChange={event=>{onNetwork(swapVenues.findIndex(item => item.chain === Number(event.target.value)));setSelected(null);}}>
             {swapVenues.map(item=><option key={item.chain} value={item.chain}>{item.network}</option>)}
           </select>
@@ -96,18 +107,14 @@ export function OperationsCharts({ operations, network, onNetwork, projectRuns }
       </> : <p className="operations-empty">No verified fees in this period on {venue.network}.</p>}
     </section>
     </div>
-    <div className="desk-control-row desk-source-receipts"><h2>Source receipts</h2><small><NetworkMark index={network} /> {networkNames[network]}</small></div>
+    <div className="desk-control-row desk-source-receipts"><h2>Recent receipts</h2><small><NetworkMark index={network} /> {networkNames[network]}</small></div>
     <div className="treasury-panel desk-source-ledger">
-      {runReceipts.map(trade => <a key={trade.hash} className="desk-receipt-row"
-        href={venue.explorer + "/tx/" + trade.hash} target="_blank" rel="noreferrer">
-        <span><TokenMark symbol="USDC" /> {trade.symbol} project swap fee</span>
-        <strong>{formatUnits(BigInt(trade.fee),6)} USDC ↗</strong>
-      </a>)}
-      {receipts.map(receipt => receipt && <a key={receipt.hash} className="desk-receipt-row"
-        href={venue.explorer + "/tx/" + receipt.hash} target="_blank" rel="noreferrer">
-        <span><TokenMark symbol={venue.wrappedSymbol} /> Swap fee</span><strong>{formatEther(BigInt(receipt.fee))} {venue.wrappedSymbol} ↗</strong>
-      </a>)}
-      {!receipts.length && !runReceipts.length && <p>No verified fees on this network yet.</p>}
+      {receiptRows.slice(0, 6).map(receiptRow)}
+      {receiptRows.length > 6 && <details>
+        <summary>Show {receiptRows.length - 6} more receipts</summary>
+        {receiptRows.slice(6).map(receiptRow)}
+      </details>}
+      {!receiptRows.length && <p>No verified fees on this network yet.</p>}
     </div>
   </div>;
 }
@@ -118,8 +125,7 @@ function BasketComposition({snapshot}:{snapshot:Operations["snapshot"]}) {
   const estimate = snapshot?.estimate != null ? BigInt(snapshot.estimate) : null;
   const share = estimate !== null && estimate > 0n ? Number((estimate-usdc)*1000n/estimate)/10 : null;
   return <section className="treasury-panel composition" aria-labelledby="composition-title">
-    <h3 id="composition-title">Base jar assets</h3>
-    <p>On-chain balances in the sellable basket</p>
+    <h3 id="composition-title">Base basket jar assets</h3>
     <div className="composition-body">
       {share !== null && <div className="composition-ring" aria-hidden="true"
         style={{background:`conic-gradient(var(--chart-weth) ${share}%, var(--chart-usdc) 0)`}}>

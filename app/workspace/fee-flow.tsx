@@ -17,7 +17,7 @@ const routes = [
   { holding: "Wallet / jar", action: "USDC bridge", detail: "Deliver USDC from an Arc fee jar or your Arc wallet to the Base payout vault.", href: routeAnchors["arc-base"], icon: GitBranch },
 ];
 
-type FeeEvent = { key: string; description: string; symbol: string; href: string; index: number; segment: "collect" | "credit"; time?: number };
+type FeeEvent = { key: string; description: string; symbol: string; tradedSymbol?: string; href: string; index: number; segment: "collect" | "credit"; time?: number };
 
 function eventsFor(data: Dashboard | null, owner: Address, projectRuns: SwapRunView[]): FeeEvent[] {
   const swaps: FeeEvent[] = (data?.latest ?? []).flatMap(receipt => {
@@ -35,9 +35,9 @@ function eventsFor(data: Dashboard | null, owner: Address, projectRuns: SwapRunV
     const index = swapVenues.findIndex(venue=>venue.chain===(projectRun.plan.chain ?? swapVenues[0].chain));
     if (index < 0) return [];
     return [...projectRun.trades].reverse().map(trade=>({
-      key:trade.hash,time:trade.time,
+      key:swapVenues[index].chain+":"+trade.hash,time:trade.time,
       description:`${formatUnits(BigInt(trade.fee),6)} USDC → ${networkNames[index]} fee jar · ${trade.symbol} project swap`,
-      symbol:"USDC",href:swapVenues[index].explorer+"/tx/"+trade.hash,index,segment:"collect" as const,
+      symbol:"USDC",tradedSymbol:trade.symbol,href:swapVenues[index].explorer+"/tx/"+trade.hash,index,segment:"collect" as const,
     }));
   });
   const receipts = [...projectEvents,...swaps].sort((a,b)=>(b.time ?? 0)-(a.time ?? 0));
@@ -67,8 +67,14 @@ type Point = { x: number; y: number };
 type Wire = { collect: string; process: string; credit: string };
 type Layout = { width: number; height: number; wires: Wire[] };
 
-function startTokenMotion(node: SVGElement | null) {
-  if (node instanceof SVGAnimationElement) node.beginElement();
+function motionBatch(receipts: FeeEvent[]) {
+  const tokens = new Set<string>();
+  return receipts.filter(receipt => {
+    const token = receipt.index + ":" + receipt.segment + ":" + (receipt.tradedSymbol ?? receipt.symbol);
+    if (tokens.has(token)) return false;
+    tokens.add(token);
+    return true;
+  }).slice(0, 4);
 }
 
 function horizontal(from: Point, to: Point) {
@@ -112,18 +118,19 @@ export function FeeFlow({ data, owner, sources, visible, network, onNetwork, pro
   const map = useRef<HTMLDivElement>(null);
   const holderDialog = useRef<HTMLDialogElement>(null);
   const receipts = useMemo(() => eventsFor(data, owner, projectRuns), [data, owner, projectRuns]);
-  const lastReceipts = useRef(new Set<string>());
+  const seen = useRef(new Set<string>());
   const [layout, setLayout] = useState<Layout | null>(null);
   const [paused, setPaused] = useState(false);
   const [selected, setSelected] = useState("");
   const [selectedToken, setSelectedToken] = useState<{ network: number; symbol: string }>();
   const [run, setRun] = useState(0);
-  const [flying, setFlying] = useState(false);
+  const [batch, setBatch] = useState<FeeEvent[]>([]);
   useEffect(() => {
-    const latest = receipts.find(item => !lastReceipts.current.has(item.key));
-    lastReceipts.current = new Set(receipts.map(item => item.key));
-    if (latest) setSelected(latest.key);
-  }, [receipts]);
+    if (!visible || paused || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const fresh = receipts.filter(item => !seen.current.has(item.key));
+    receipts.forEach(item => seen.current.add(item.key));
+    if (fresh.length) setBatch(motionBatch(fresh));
+  }, [receipts, visible, paused]);
   useEffect(() => {
     const surface = map.current;
     if (!surface || !visible) return;
@@ -139,15 +146,12 @@ export function FeeFlow({ data, owner, sources, visible, network, onNetwork, pro
     return () => observer.disconnect();
   }, [visible, data]);
   const receipt = receipts.find(item => item.key === selected) ?? receipts[0];
-  const runKey = receipt?.key;
   useEffect(() => {
-    if (paused || !visible || !runKey || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const begin = window.setTimeout(() => setFlying(true), 25);
-    const end = window.setTimeout(() => setFlying(false), 1820);
-    return () => { clearTimeout(begin); clearTimeout(end); setFlying(false); };
-  }, [paused, visible, runKey, run]);
+    if (!batch.length) return;
+    const end = window.setTimeout(() => setBatch([]), 2700);
+    return () => clearTimeout(end);
+  }, [batch, run]);
 
-  const path = receipt ? layout?.wires[receipt.index]?.[receipt.segment] : undefined;
   const venue = swapVenues[network];
   const symbol = selectedToken?.network === network ? selectedToken.symbol : venue.wrappedSymbol;
   const holdings = data?.balances.find(item => item.chain === venue.chain);
@@ -166,7 +170,10 @@ export function FeeFlow({ data, owner, sources, visible, network, onNetwork, pro
         <button className="desk-motion" type="button" onClick={() => setPaused(value => !value)}>
           {paused ? <Play /> : <Pause />}{paused ? "Play" : "Pause"}
         </button>
-        <button className="desk-motion" type="button" disabled={paused} onClick={() => setRun(value => value + 1)}>
+        <button className="desk-motion" type="button" disabled={paused} onClick={() => {
+          setBatch(motionBatch(receipts));
+          setRun(value => value + 1);
+        }}>
           <RotateCcw /> Replay
         </button>
       </div>}
@@ -176,12 +183,30 @@ export function FeeFlow({ data, owner, sources, visible, network, onNetwork, pro
         {layout.wires.map(({ collect, process, credit }, index) => <g key={collect} data-traced={index === network}>
           <path d={collect} /><path className="requires-action" d={process} /><path className="requires-action" d={credit} />
         </g>)}
-        {visible && !paused && flying && receipt && path && <g key={receipt.key + ":" + run} className="desk-flying-token">
-          <path className="desk-wire-active" d={path} />
-          <g><circle r="12" /><image href={tokenArtwork[receipt.symbol]} width="19" height="19" x="-9.5" y="-9.5" />
-            <animateMotion path={path} dur="1.7s" begin="indefinite" fill="freeze" ref={startTokenMotion} />
-          </g>
-        </g>}
+        {visible && !paused && batch.map((event, index) => {
+          const path = layout.wires[event.index]?.[event.segment];
+          if (!path) return null;
+          const start = index * .25;
+          return <g key={event.key + ":" + run} className="desk-flying-token">
+            <path className="desk-wire-active" d={path} />
+            <g opacity="0">
+              <circle r="12" />
+              {event.tradedSymbol && <text textAnchor="middle" dominantBaseline="central" fill="white" fontSize="6">
+                {event.tradedSymbol}
+                <set attributeName="visibility" to="hidden" begin="indefinite"
+                  ref={node => { if (node instanceof SVGAnimationElement) node.beginElementAt(start + .7); }} />
+              </text>}
+              <image href={tokenArtwork[event.symbol]} width="19" height="19" x="-9.5" y="-9.5" visibility={event.tradedSymbol ? "hidden" : "visible"}>
+                {event.tradedSymbol && <set attributeName="visibility" to="visible" begin="indefinite"
+                  ref={node => { if (node instanceof SVGAnimationElement) node.beginElementAt(start + .7); }} />}
+              </image>
+              <set attributeName="opacity" to="1" begin="indefinite" dur="1.85s"
+                ref={node => { if (node instanceof SVGAnimationElement) node.beginElementAt(start); }} />
+              <animateMotion path={path} dur="1.8s" begin="indefinite" fill="freeze"
+                ref={node => { if (node instanceof SVGAnimationElement) node.beginElementAt(start); }} />
+            </g>
+          </g>;
+        })}
       </svg>}
       {routes.map(({ holding, action, href, icon: ProcessIcon }, index) => {
         const chain = swapVenues[index];

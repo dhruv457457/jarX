@@ -21,6 +21,7 @@ const viewAnchors: Record<string, WorkspaceView> = {
   "buyer-review-title": "agents",
   "treasury-agent-title": "agents",
   "managed-jars-title": "agents",
+  "agent-permissions": "agents",
   "operations-chat-title": "agents",
   "settlement-comparison": "agents",
   "agent-rex": "agents",
@@ -62,7 +63,7 @@ export function useWorkspaceFocus(anchor: string, enabled: boolean) {
       const heading = target.matches("h1,h2,h3") ? target : target.querySelector<HTMLElement>("h1,h2,h3") ?? target;
       if (!heading.hasAttribute("tabindex")) heading.tabIndex = -1;
       heading.focus({ preventScroll: true });
-      if (views.has(anchor) || ["jar-settlement", "jar-settlement-title", "buyer-review-title", "treasury-agent-title", "agent-rex", "agent-prices", "agent-delivery", "settlement-comparison", "arc-to-base", "ethereum-to-base", "delivery-title"].includes(anchor)) window.scrollTo({ top: 0, behavior: "instant" });
+      if (views.has(anchor) || viewAnchors[anchor] === "agents" || ["jar-settlement", "jar-settlement-title", "arc-to-base", "ethereum-to-base", "delivery-title"].includes(anchor)) window.scrollTo({ top: 0, behavior: "instant" });
       else heading.scrollIntoView({ block: "start", behavior: "instant" });
     });
     return () => cancelAnimationFrame(frame);

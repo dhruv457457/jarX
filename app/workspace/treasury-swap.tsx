@@ -3,29 +3,41 @@
 import { LoadingGlass } from "./loading-glass";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { formatEther, formatUnits, isAddressEqual, isHash, parseEther, type Address, type Hex } from "viem";
+import { managedTokenPolicy } from "../../lib/managed-token-routes";
 import { buildSwap, feeAsset, swapAmountFits, swapAmountMessage, venueFee, type SwapVenue, type SwapReceipt } from "../../lib/swap-types";
-import { type Source } from "../../lib/treasury-types";
+import { baseTestId, type Source } from "../../lib/treasury-types";
 import { useWallet } from "../wallet";
 
 import { ArrowDown, ArrowUpRight } from "lucide-react";
 import { TokenMark } from "./workspace-assets";
 
+type Destination = "basket" | "auto" | "hold";
 type Quote = {
   minimum: string; output: string; fee: string; deadline: number; block: string; funded: boolean; balance: string; recipient: Address;
+  destination?: {address: Address; kind: Destination; label: string} | null;
   relayerRpcUnavailable?: boolean;
 };
 type FeeBalance = {amount: string; block: string; recipient: Address};
+type Pending = {hash: Hex; destination?: Destination};
+type ManagedJars = {portfolio: {settleJar: Address; holdJar: Address} | null};
+const shortAddress = (address: Address) => `${address.slice(0,8)}…${address.slice(-4)}`;
 
-function readPending(key: string) {
+function readPending(key: string): Pending | null {
   try {
-    const hash = localStorage.getItem(key);
-    return hash && isHash(hash) ? hash as Hex : null;
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    if (isHash(raw)) return {hash: raw as Hex};
+    const saved = JSON.parse(raw) as {hash?: unknown; destination?: unknown};
+    if (typeof saved.hash !== "string" || !isHash(saved.hash)) return null;
+    const destination = saved.destination === "auto" || saved.destination === "hold" || saved.destination === "basket"
+      ? saved.destination : undefined;
+    return {hash: saved.hash as Hex, destination};
   } catch { return null; }
 }
 
 function clearPending(key: string, hash: Hex) {
   try {
-    if (readPending(key) === hash) localStorage.removeItem(key);
+    if (readPending(key)?.hash === hash) localStorage.removeItem(key);
   } catch { /* The receipt stays available in the wallet. */ }
 }
 
@@ -36,10 +48,19 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
   const id = useId();
   const explorer = venue.explorer + "/tx/";
   const key = `jarx.swap.${venue.chain}.${owner}.${jar ?? owner}`;
+  const base = venue.chain === baseTestId;
   const [selected, setSelected] = useState("");
+  const [managed, setManaged] = useState<{auto: Address; hold: Address} | null>(null);
   const available = sources.filter(source=>source.chain === venue.chain && source.kind === "jar");
-  const recipient = jar ?? available.find(source=>source.address === selected)?.address ?? owner;
+  const [selectedTarget, setTarget] = useState<Destination>(() => base ? readPending(key)?.destination ?? "basket" : "basket");
+  const feeRoute = managedTokenPolicy(venue.chain, feeAsset(venue).address);
+  // The Base swap fee is paid in the wrapped token, so only canonical USDC can use the auto-settle jar.
+  const target: Destination = selectedTarget === "auto" && feeRoute.destination !== "auto" ? "hold" : selectedTarget;
+  const managedRecipient = base && managed && jar
+    ? target === "auto" ? managed.auto : target === "hold" ? managed.hold : null : null;
+  const recipient = managedRecipient ?? jar ?? available.find(source=>source.address === selected)?.address ?? owner;
   const direct = isAddressEqual(recipient,owner);
+  const feeLabel = "test " + venue.wrappedSymbol;
   const wrappedLabel = "test " + venue.wrappedSymbol;
   const outputLabel = "test " + venue.outputSymbol;
   const amountMessage = swapAmountMessage(venue);
@@ -47,7 +68,7 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
   const [quote, setQuote] = useState<Quote | null>(null);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
-  const [pending, setPending] = useState(() => readPending(key));
+  const [pending, setPending] = useState<Pending | null>(() => readPending(key));
   const [history, setHistory] = useState<SwapReceipt[] | null>(null);
   const [balance, setBalance] = useState<FeeBalance | null>(null);
   const [balanceError, setBalanceError] = useState(false);
@@ -71,9 +92,10 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
     }
   }
 
-  function trackReceipt(hash: Hex) {
-    try { localStorage.setItem(key, hash); } catch { /* The wallet still records submission. */ }
-    setPending(hash);
+  function trackReceipt(hash: Hex, destination?: Destination) {
+    const saved: Pending = {hash, ...(destination && destination !== "basket" ? {destination} : {})};
+    try { localStorage.setItem(key, JSON.stringify(saved)); } catch { /* The wallet still records submission. */ }
+    setPending(saved);
   }
 
   function findReceipt(event: FormEvent<HTMLFormElement>) {
@@ -82,8 +104,20 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
     if (busy || pending || typeof hash !== "string" || !isHash(hash.trim())) return;
     setError("");
     setNotice("");
-    trackReceipt(hash.trim() as Hex);
+    trackReceipt(hash.trim() as Hex, target);
   }
+
+  useEffect(() => {
+    if (!base) { setManaged(null); return; }
+    const controller = new AbortController();
+    void fetch("/api/workspace/managed-jars",{headers:{"X-JarX-Account":owner},signal:controller.signal})
+      .then(async response=>response.ok ? await response.json() as ManagedJars : null)
+      .then(result=>{
+        if (controller.signal.aborted) return;
+        setManaged(result?.portfolio ? {auto:result.portfolio.settleJar,hold:result.portfolio.holdJar} : null);
+      }).catch(()=>undefined);
+    return ()=>controller.abort();
+  },[base,owner]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -124,7 +158,8 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
 
   useEffect(() => {
     if (!pending) return;
-    const hash = pending;
+    const hash = pending.hash;
+    const destination = pending.destination;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function verify() {
@@ -132,7 +167,7 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
         const response = await fetch("/api/workspace/swaps", {
           method:"POST", signal:controller.signal,
           headers:{"X-JarX-Account":owner,"Content-Type":"application/json"},
-          body:JSON.stringify({action:"verify",hash,chain:venue.chain}),
+          body:JSON.stringify({action:"verify",hash,chain:venue.chain,...(destination ? {destination} : {})}),
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error);
@@ -144,8 +179,10 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
         }
         if (result.status === "confirmed") {
           const fee = formatEther(BigInt(result.evidence.fee));
-          const destination = isAddressEqual(result.evidence.recipient,owner) ? "your wallet" : "your fee jar";
-          setNotice(`Swap confirmed. ${fee} ${wrappedLabel} reached ${destination}.`);
+          const destinationLabel = isAddressEqual(result.evidence.recipient,owner) ? "your wallet"
+            : result.evidence.recipient.toLowerCase() === managed?.auto.toLowerCase() ? "your auto-settle jar"
+            : result.evidence.recipient.toLowerCase() === managed?.hold.toLowerCase() ? "your hold jar" : "your fee jar";
+          setNotice(`Swap confirmed. ${fee} ${wrappedLabel} reached ${destinationLabel}.`);
           onFeeConfirmed();
         } else {
           setNotice("");
@@ -165,7 +202,7 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [key, owner, pending, retry, onFeeConfirmed, venue.chain, venue.network, wrappedLabel]);
+  }, [key, owner, pending, retry, onFeeConfirmed, venue.chain, venue.network, wrappedLabel, managed]);
 
   async function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -189,7 +226,8 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
         setQuote(null);
         const response = await fetch("/api/workspace/swaps", {
           method:"POST", headers:{"X-JarX-Account":owner,"Content-Type":"application/json"},
-          body:JSON.stringify({action:"quote",amount:String(units),chain:venue.chain,...(selected ? {recipient:selected} : {})}),
+          body:JSON.stringify({action:"quote",amount:String(units),chain:venue.chain,
+            ...(base && target !== "basket" ? {destination:target} : selected ? {recipient:selected} : {})}),
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error);
@@ -207,7 +245,7 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
       if (minimum <= 0n || BigInt(quote.fee) !== venueFee(units,venue.chain) || !isAddressEqual(quote.recipient,recipient)) throw new Error("The quote doesn’t match this swap.");
       const data = buildSwap(owner,recipient,venue.outputToken,units,minimum,BigInt(quote.deadline),venue);
       const hash = await sendTreasuryTransaction(owner,venue.router,data,units,venue.chain);
-      trackReceipt(hash);
+      trackReceipt(hash, base ? target : undefined);
       setQuote(null);
     } catch (err) {
       const cancelled = err && typeof err === "object" && "code" in err && err.code === 4001;
@@ -216,7 +254,8 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
     } finally { inFlight.current = false; setBusy(false); }
   }
 
-  const destination = direct ? "Connected wallet" : "Fee jar";
+  const destination = direct ? "Connected wallet"
+    : !base || target === "basket" ? "Fee jar" : target === "auto" ? "Auto-settle jar" : "Hold jar";
   return <article className="source-card desk-trade-grid" aria-labelledby={id+"-title"}>
     <section className="treasury-panel desk-trade-card">
       <div className="source-card-heading">
@@ -237,12 +276,23 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
         <span><TokenMark symbol={venue.outputSymbol} size={19} />{venue.outputSymbol}</span>
       </div>
       {quote && <p className="vault-block">Minimum received · {formatUnits(BigInt(quote.minimum),venue.decimals)} {outputLabel}</p>}
-      {!jar && available.length > 0 ? <label className="desk-trade-destination">App fee destination on {venue.network}
+      {base && jar ? <label className="desk-trade-destination">App fee destination on {venue.network}
+        <select value={target} disabled={busy || Boolean(pending)}
+          onChange={event=>{setTarget(event.target.value as Destination);setQuote(null);setError("");}}>
+          <option value="basket">Basket jar · {shortAddress(jar)}</option>
+          {managed && <option value="auto" disabled={feeRoute.destination !== "auto"}>
+            Auto-settle jar · {shortAddress(managed.auto)}{feeRoute.destination === "auto" ? "" : " (canonical USDC only)"}</option>}
+          {managed && <option value="hold">Hold jar · {shortAddress(managed.hold)}</option>}
+        </select>
+        <small>{quote ? `${formatEther(BigInt(quote.fee))} ${wrappedLabel}` : `0.2% ${wrappedLabel}`} fee to {shortAddress(recipient)}</small>
+      </label> : !jar && available.length > 0 ? <label className="desk-trade-destination">App fee destination on {venue.network}
         <select value={selected} disabled={busy || Boolean(pending)} onChange={event=>{setSelected(event.target.value);setQuote(null);setError("");}}>
           <option value="">Connected wallet</option>
           {available.map(source=><option key={source.address} value={source.address}>Saved jar · {source.address.slice(0,8)}…{source.address.slice(-4)}</option>)}
         </select>
       </label> : <div className="desk-trade-destination"><small>App fee destination</small><strong className="desk-fixed-destination">{destination}</strong></div>}
+      {base && target !== "basket" && <p role="status">This fee is paid in {feeLabel}, not test USDC. {feeRoute.reason}
+        {" "}{feeLabel} in a managed jar needs a sale or conversion before it becomes claimable.</p>}
       {quote && !quote.funded && <p role="status">This wallet has {quote.balance} test {venue.native}. Add funds on {venue.network} and refresh. 1Shot shows the network fee separately.</p>}
       {quote?.relayerRpcUnavailable && <p role="status">Your swap quote is ready. 1Shot can’t reach its Arc gas estimation endpoint. Check again before opening the wallet.</p>}
       <div className="vault-actions">
@@ -256,9 +306,9 @@ export function TreasurySwap({ venue, owner, jar, sources, onFeeConfirmed }: {
         {quote?.funded && !quote.relayerRpcUnavailable && <button type="submit" data-action="quote" disabled={busy}>Refresh quote</button>}
       </div>
       {pending && <div className="claim-receipt">
-        <p role="status">Checking swap receipt. <a className="treasury-link" href={explorer+pending} target="_blank" rel="noreferrer">View transaction ↗</a></p>
+        <p role="status">Checking swap receipt. <a className="treasury-link" href={explorer+pending.hash} target="_blank" rel="noreferrer">View transaction ↗</a></p>
         <button type="button" onClick={() => {
-          clearPending(key,pending);
+          clearPending(key,pending.hash);
           setPending(null);
           setError("");
           setNotice("Tracking stopped. Check the transaction in 1Shot before starting another swap.");

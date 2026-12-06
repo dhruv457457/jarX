@@ -10,11 +10,11 @@ import {useWallet} from "../wallet";
 type Read = {contract:Address|null;rule:TreasuryRule|null;permission:DeliveryPermission|null;decisions?:IncomingDecision[]};
 const endpoint = "/api/workspace/delivery-permission";
 
-export function DeliveryAuthorization({owner,route="base-ethereum",vault}: {owner:Address;route?:PermissionRoute;vault?:Address}) {
+export function DeliveryAuthorization({owner,route="base-ethereum",vault,initiallyOpen=false}: {owner:Address;route?:PermissionRoute;vault?:Address;initiallyOpen?:boolean}) {
   const incoming = route === "ethereum-base";
   const network = deliveryRoutes[route];
   const {sendTreasuryTransaction} = useWallet();
-  const [open,setOpen] = useState(false);
+  const [open,setOpen] = useState(initiallyOpen);
   const [data,setData] = useState<Read|null>(null);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
@@ -78,7 +78,7 @@ export function DeliveryAuthorization({owner,route="base-ethereum",vault}: {owne
     }
     void send("authorize",parseUnits(limit,6),Number(form.get("hours")),incoming ? Number(parseUnits(fee,2)) : undefined);
   }
-  return <details className="contract-details" onToggle={event=>setOpen(event.currentTarget.open)}>
+  return <details className="contract-details" open={open} onToggle={event=>setOpen(event.currentTarget.open)}>
     <summary>{incoming ? "Automatic settlement to Base" : "Automatic delivery permission"}</summary>
     <p>{incoming ? "Authorize the agent to deliver Ethereum Sepolia test USDC to your Base payout vault. The grant limits total spending, cost and expiry."
       : "Set an on-chain spending cap for one Ethereum Sepolia recipient. 1Shot signs permission changes. The agent can send while the delivery worker is running."}</p>

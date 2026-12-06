@@ -1,31 +1,55 @@
 import styles from "./agent-workspace.module.css";
 
 export const crew = {
-  rex:{name:"Rex",role:"Treasury coordinator",anchor:"agent-rex",packet:"Review",sprite:"rex"},
-  buyer:{name:"Basket buyer",role:"Trade worker",anchor:"buyer-review-title",packet:"Sale checks",sprite:"buyer"},
-  treasury:{name:"Treasury",role:"Payout rules",anchor:"treasury-agent-title",packet:"Payout checks",sprite:"treasury"},
-  delivery:{name:"Delivery tracker",role:"Cross-chain receipts",anchor:"agent-delivery",packet:"Transfer status",sprite:"delivery"},
+  rex:{name:"Rex",role:"Treasury coordinator",anchor:"agent-rex",sprite:"rex"},
+  treasury:{name:"Treasury",role:"Payout rules",anchor:"treasury-agent-title",sprite:"treasury"},
+  buyer:{name:"Basket buyer",role:"Trade worker",anchor:"buyer-review-title",sprite:"buyer"},
+  delivery:{name:"Delivery tracker",role:"Cross-chain receipts",anchor:"agent-delivery",sprite:"delivery"},
 } as const;
 
 export type CrewMember = keyof typeof crew;
+export const crewMembers = ["rex","treasury","buyer","delivery"] as const;
 
-export function AgentCrew({selected,working,times}:{
-  selected:CrewMember; working:boolean; times:Partial<Record<CrewMember,number>>;
+export type CrewTab = { id: string; label: string; anchor: string };
+export const crewTabs: Record<CrewMember, readonly CrewTab[]> = {
+  rex: [
+    { id: "review", label: "Review & chat", anchor: "agent-rex" },
+    { id: "settlement", label: "Settlement routes", anchor: "settlement-comparison" },
+    { id: "prices", label: "Prices & risk", anchor: "agent-prices" },
+  ],
+  treasury: [
+    { id: "payout", label: "Payout", anchor: "treasury-agent-title" },
+    { id: "jars", label: "Managed jars", anchor: "managed-jars-title" },
+    { id: "permissions", label: "Delivery permissions", anchor: "agent-permissions" },
+  ],
+  buyer: [],
+  delivery: [],
+};
+
+const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+
+export function AgentCrew({ selected, working, status, times }: {
+  selected: CrewMember; working: boolean;
+  status: Record<CrewMember, string>;
+  times: Partial<Record<CrewMember, number>>;
 }) {
-  return <nav className={styles.scene} aria-label="Treasury crew">
-    {(Object.keys(crew) as CrewMember[]).map(member=>{
+  return <nav className={styles.crew} aria-label="Treasury crew">
+    {crewMembers.map(member => {
       const info = crew[member];
-      return <a key={member} className={styles.character} href={"#"+info.anchor} data-member={member}
-        data-working={working && member==="rex"} aria-label={info.name} aria-current={selected===member ? "page" : undefined}>
-        <span className={styles.stage}>
-          <img src={`/art/agents/${info.sprite}.webp`} alt="" width={160} height={160} className={styles.sprite} decoding="async"/>
+      const workingNow = working && member === "rex";
+      const time = times[member];
+      return <a key={member} className={styles.crewItem} href={"#"+info.anchor} data-member={member}
+        data-working={workingNow} aria-current={selected===member ? "page" : undefined}
+        aria-label={`${info.name}, ${info.role}. ${status[member]}${time ? ", "+day.format(time) : ""}`}>
+        <span className={styles.crest}>
+          <img src={`/art/agents/${info.sprite}.webp`} alt="" width={72} height={72} className={styles.sprite} decoding="async"/>
+          {workingNow && <i className={styles.working} aria-hidden="true"/>}
         </span>
-        <strong>{info.name}</strong>
-        <small>{info.role}</small>
-        <span className={styles.connector} aria-hidden="true">
-          {times[member]!==undefined && <i key={times[member]} className={styles.packet}/>}
+        <span className={styles.crewText}>
+          <strong>{info.name}</strong>
+          <small>{status[member]}</small>
+          {time !== undefined && <time dateTime={new Date(time).toISOString()}>{day.format(time)}</time>}
         </span>
-        <span className={styles.packetLabel} aria-hidden="true">{info.packet}</span>
       </a>;
     })}
   </nav>;

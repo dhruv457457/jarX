@@ -44,7 +44,9 @@ export async function quotePool(client: ReturnType<typeof networkClient>, venue:
   return quote.result[0];
 }
 
-export async function quoteTreasurySwap(proof: SwapTreasury, amount: bigint, venue: SwapVenue = swapVenues[0]) {
+export async function quoteTreasurySwap(proof: SwapTreasury, amount: bigint, venue: SwapVenue = swapVenues[0],
+  recipient?: Address) {
+  const jar = recipient ?? proof.jar;
   const client = networkClient(venue.chain);
   const [head, chain] = await Promise.all([client.getBlock(), client.getChainId()]);
   if (chain !== venue.chain) throw new SetupNotice("The selected swap network is unavailable.");
@@ -58,15 +60,15 @@ export async function quoteTreasurySwap(proof: SwapTreasury, amount: bigint, ven
   const deadline = head.timestamp + 300n;
   const funded = balance >= amount;
   if (funded) {
-    const data = buildSwap(proof.collector, proof.jar, venue.outputToken, amount, minimum, deadline,venue);
+    const data = buildSwap(proof.collector, jar, venue.outputToken, amount, minimum, deadline,venue);
     await client.call({ to:venue.router, account:proof.collector, data, value:amount, blockNumber:head.number });
   }
   return { output:String(output), minimum:String(minimum), deadline:Number(deadline), fee:String(fee),
-    block:String(head.number), funded, balance:formatEther(balance), recipient:proof.jar };
+    block:String(head.number), funded, balance:formatEther(balance), recipient:jar };
 }
 
 export async function verifyTreasurySwap(proof: SwapTreasury, hash: Hex, venue: SwapVenue = swapVenues[0],
-  otherRecipients: Address[] = []) {
+  otherRecipients: Address[] = [], recipient?: Address) {
   const client = networkClient(venue.chain);
   if (await client.getChainId() !== venue.chain) throw new SetupNotice("The selected swap network is unavailable.");
   const receipt = await client.getTransactionReceipt({ hash }).catch(error => {
@@ -75,7 +77,7 @@ export async function verifyTreasurySwap(proof: SwapTreasury, hash: Hex, venue: 
   });
   if (!receipt || await client.getBlockNumber({cacheTime:0}) <= receipt.blockNumber) return { status:"pending" } as const;
   if (receipt.status !== "success") return { status:"reverted" } as const;
-  const credits = swapCredits(receipt.logs,proof,venue,otherRecipients);
+  const credits = swapCredits(receipt.logs,proof,venue,otherRecipients,recipient);
   if (!credits) return {status:"unverified"} as const;
   const block = await client.getBlock({ blockNumber:receipt.blockNumber });
   if (block.hash !== receipt.blockHash) return { status:"pending" } as const;
@@ -85,7 +87,8 @@ export async function verifyTreasurySwap(proof: SwapTreasury, hash: Hex, venue: 
   return {status:"confirmed",evidence} as const;
 }
 
-export function swapCredits(logs: TransactionReceipt["logs"], proof: SwapTreasury, venue: SwapVenue, otherRecipients: Address[] = []) {
+export function swapCredits(logs: TransactionReceipt["logs"], proof: SwapTreasury, venue: SwapVenue,
+  otherRecipients: Address[] = [], recipient?: Address) {
   const inputToken = feeAsset(venue).address;
   const inputIsToken0 = inputToken.toLowerCase() < venue.outputToken.toLowerCase();
   const outputSource = venue.version === 4 ? venue.poolManager : venue.pool;
@@ -99,7 +102,7 @@ export function swapCredits(logs: TransactionReceipt["logs"], proof: SwapTreasur
       isAddressEqual(log.args.recipient,proof.collector) &&
       (inputIsToken0 ? log.args.amount0 > 0n && log.args.amount1 < 0n : log.args.amount1 > 0n && log.args.amount0 < 0n));
   const transfers = parseEventLogs({ abi:erc20Abi, eventName:"Transfer", logs, strict:true });
-  const destinations = [proof.jar,...otherRecipients];
+  const destinations = [recipient ?? proof.jar,...otherRecipients];
   const fees = transfers.filter(log => isAddressEqual(log.address,inputToken) &&
     isAddressEqual(log.args.from,venue.router) && destinations.some(address=>isAddressEqual(log.args.to,address)) &&
     log.args.value > 0n);

@@ -39,6 +39,20 @@ export async function managedDeployment(client = baseClient()):Promise<ManagedDe
   return {client,factory,operator,registry:boundRegistry,codeHash:config.codeHash};
 }
 
+export type ManagedFeePortfolio = {deployment:ManagedDeployment;settleJar:Address;holdJar:Address;vault:Address};
+
+// Resolves the collector's verified managed jars for fee routing. Returns null when the
+// deployment or portfolio does not exist yet; a mismatched deployment still throws SetupNotice.
+export async function managedFeePortfolio(owner:Address,proof:TreasuryProof):Promise<ManagedFeePortfolio|null> {
+  const deployment = await managedDeployment();
+  if (!deployment) return null;
+  const snapshot = await managedSnapshot(deployment,owner,proof);
+  if (!snapshot.portfolio) return null;
+  const {settleJar,holdJar,vault}=snapshot.portfolio;
+  if (!isAddressEqual(vault,proof.vault)) throw new SetupNotice("Managed jars do not match the registered Base vault.");
+  return {deployment,settleJar,holdJar,vault};
+}
+
 export async function managedSnapshot(deployment:ManagedDeployment,owner:Address,proof:TreasuryProof) {
   const {client,factory,registry:boundRegistry}=deployment;
   if (proof.chainId!==baseTestId || !isAddressEqual(proof.collector,owner) || !isAddressEqual(proof.factory,boundRegistry) ||

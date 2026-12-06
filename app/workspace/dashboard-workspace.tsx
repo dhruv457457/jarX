@@ -168,7 +168,7 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
     {setupStatus}
     <section className="desk-pane" id="overview" hidden={view !== "overview"}>
       <div className="desk-overview-title">
-        <PageTitle title="Treasury overview">Balances, claims, and market prices for your treasury.</PageTitle>
+        <PageTitle title="Treasury overview" />
         <button type="button" disabled={operations.checking} onClick={() => void operations.check()}>
           <RotateCw size={14} />{operations.checking ? "Checking treasury…" : "Run treasury checks"}
         </button>
@@ -184,7 +184,7 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
     </section>
 
     <section className="desk-pane" id="fee-sources" hidden={view !== "fee-sources"}>
-      <PageTitle title="Fee sources">See where fees are held and how USDC reaches the Base payout vault.</PageTitle>
+      <PageTitle title="Fee sources">Trace fees across Base, Ethereum, and Arc.</PageTitle>
       <SectionLinks active={view} links={feeViews} />
       {readStatus}
       <div className="desk-swap-layout desk-collection-layout">
@@ -218,14 +218,14 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
     </section>
 
     <section className="desk-pane" id="activity" hidden={view !== "activity"}>
-      <PageTitle title="Activity">Verified testnet fees, payouts, and deliveries.</PageTitle>
+      <PageTitle title="Activity" />
       <SectionLinks active={view} links={activityViews} />
       {readStatus}
       {data && <DashboardActivity data={data} />}
     </section>
 
     <section className="desk-pane" id="delivery" hidden={view !== "delivery"}>
-      <PageTitle title="Delivery tracker">Bring USDC into Base or send claimed USDC to Ethereum.</PageTitle>
+      <PageTitle title="Delivery tracker">Track or send USDC across networks.</PageTitle>
       <SectionLinks active={view} links={activityViews} />
       <nav className="desk-route-picker" aria-label="Delivery routes">
         {routes.map(({ id, label }) => <a className="workspace-secondary" key={id} href={routeAnchors[id]}
@@ -248,7 +248,7 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
     </section>
 
     <section className="desk-pane" id="setup" hidden={view !== "setup"}>
-      <PageTitle title="Wallet & setup">Manage fee routing and watched addresses.</PageTitle>
+      <PageTitle title="Wallet & setup" />
       <TreasuryDetails proof={proof} />
       <div className="desk-pane-links"><Link href="/workspace?setup=connect">Watch a public address →</Link></div>
       {savedAddresses}
@@ -256,7 +256,7 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
     </section>
 
     <section className="desk-pane" id="help" hidden={view !== "help"}>
-      <PageTitle title="Help">Follow fees from collection to a treasury receipt.</PageTitle>
+      <PageTitle title="Help" />
       <div className="desk-help-list">
         <a href="#fee-sources"><GlassWater /><span><strong>Fee collection</strong><small>Find the assets held on each network.</small></span><ArrowRight /></a>
         <a href="#delivery"><ReceiptText /><span><strong>Delivery receipts</strong><small>Track a transfer or recover its receipt.</small></span><ArrowRight /></a>

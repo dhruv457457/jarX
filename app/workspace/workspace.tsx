@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Activity, GlassWater, History, House, UserRound } from "lucide-react";
+import { Activity, GlassWater, History, House } from "lucide-react";
 import type { Address } from "viem";
 import { CopyAddress } from "./treasury-design";
 import { Treasury } from "./treasury";
@@ -65,14 +65,11 @@ export function Workspace({ choice, seller, setupKind }: {
         <DeskLink id="operations-chat-title" detached={detached} className="desk-rex">
           <span aria-hidden="true" /><strong>Ask Rex</strong><small>Treasury assistant ↗</small>
         </DeskLink>
-        {ready && address && <DeskLink id="setup" detached={detached} className="desk-operator">
-          <UserRound size={15} /><span>Treasury operator<small>{address.slice(0,6)}…{address.slice(-4)}</small></span>
-        </DeskLink>}
       </>}
     </aside>
     <div className="desk-main">
       <header className="desk-header">
-        <div className="desk-crumb"><span>Workspace</span><span aria-hidden="true">/</span><strong>{seller ? "Buyer offer" : choice ? "Wallet & setup" : sectionNames[view]}</strong></div>
+        <span className="desk-context">{seller ? "Buyer offer" : "Workspace"}</span>
         <div className="desk-tools">
           {!seller && <><DeskLink id="help" detached={detached} current={view==="help"}>Help</DeskLink><DeskLink id="setup" detached={detached} current={view==="setup"}>Setup</DeskLink></>}
           <span className="desk-testnet">Testnet</span>

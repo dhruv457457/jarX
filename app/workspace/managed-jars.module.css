@@ -1,12 +1,10 @@
 .jars {
   display: grid;
-  gap: 14px;
-  margin-top: 18px;
-  padding-top: 18px;
-  border-top: 1px solid var(--treasury-rule);
+  gap: 10px;
   min-width: 0;
 }
 .header { display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: 10px; }
+.jars :is(.header,.cardHead) { position: static; border: 0; background: transparent; }
 .header h2 { margin: 0 0 6px; }
 .header p { margin: 0; max-width: 64ch; color: var(--treasury-muted,#b9b1bf); font-size: .86rem; line-height: 1.5; }
 .header button { display: inline-flex; align-items: center; gap: 6px; }
@@ -20,9 +18,9 @@
 .cardHead small { display: block; color: var(--treasury-muted,#b9b1bf); font-size: .75rem; line-height: 1.35; margin-top: 3px; }
 .address { display: block; overflow-wrap: anywhere; color: #dbccf3; font-size: .72rem; }
 .state { flex: 0 0 auto; padding: 3px 8px; border-radius: 999px; border: 1px solid #756087; color: #e6d9f5; font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; }
-.state[data-state="settled"], .state[data-state="ready"] { border-color: #8fc9a0; color: #b8e9c6; }
-.state[data-state="waiting"], .state[data-state="hold"] { border-color: #c6a25e; color: #f0d6a1; }
-.state[data-state="unavailable"], .state[data-state="failed"], .state[data-state="expired"] { border-color: #c06f78; color: #f2b4bb; }
+.state[data-state="settled"], .state[data-state="ready"], .state[data-state="confirmed"] { border-color: #8fc9a0; color: #b8e9c6; }
+.state[data-state="waiting"], .state[data-state="hold"], .state[data-state="report pending"] { border-color: #c6a25e; color: #f0d6a1; }
+.state[data-state="unavailable"], .state[data-state="failed"], .state[data-state="expired"], .state[data-state="reverted"] { border-color: #c06f78; color: #f2b4bb; }
 .state[data-state="submitted"] { border-color: #8bb6d8; color: #c5e1f5; }
 .facts { display: grid; gap: 0; margin: 0; }
 .facts > div { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--treasury-rule); font-size: .82rem; }
@@ -30,6 +28,8 @@
 .facts dt { color: var(--treasury-muted,#b9b1bf); }
 .facts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .reason { margin: 0; font-size: .84rem; line-height: 1.45; }
+.balance { margin: 0; font-size: .85rem; }
+.balance strong { font-size: 1.3rem; }
 .meta { margin: 0; color: var(--treasury-muted,#b9b1bf); font-size: .74rem; line-height: 1.45; }
 .evidence { font-size: .82rem; }
 .evidence summary { cursor: pointer; color: #dbccf3; }
@@ -42,13 +42,22 @@
 .flagged code { overflow-wrap: anywhere; font-size: .72rem; }
 .flagged p { margin: 0; font-size: .76rem; line-height: 1.4; color: #e7c4c9; }
 .receipt { margin: 0; font-size: .8rem; }
+.inventory { display: grid; gap: 8px; padding: 15px; border: 1px solid var(--treasury-rule); border-radius: 13px; background: var(--treasury-raised); }
+.inventory h3 { margin: 0 0 4px; font-size: .9rem; }
+.routes { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.routes li { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--treasury-rule); }
+.routes li:first-child { border-top: 0; padding-top: 0; }
+.routeHead { display: flex; align-items: center; gap: 7px; }
+.routeHead strong { font-size: .86rem; }
+.routeHead .state { margin-left: auto; }
 .policy { display: grid; gap: 10px; padding: 15px; border: 1px solid var(--treasury-rule); border-radius: 13px; background: var(--treasury-raised); }
 .policy h3, .receipts h3 { margin: 0; font-size: .9rem; }
-.form { display: grid; gap: 10px; }
+.form { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(9rem,100%),1fr)); gap: 8px; margin-top: 8px; }
 .form label { display: grid; gap: 4px; font-size: .8rem; }
 .form :is(input,select) { padding: 8px; border: 1px solid var(--treasury-rule); border-radius: 7px; background: #19171e; color: inherit; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .receipts { display: grid; gap: 8px; }
+.receipts summary { cursor: pointer; color: #dbccf3; }
 .receipts li { align-items: center; }
 .integration { margin: 0; padding: 10px; border-left: 2px solid #756087; color: var(--treasury-muted,#b9b1bf); font-size: .78rem; line-height: 1.45; }
 .hash { display: inline-flex; align-items: center; gap: 5px; }

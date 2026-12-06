@@ -11,6 +11,7 @@ import {createTestClient,createWalletClient,erc20Abi,http,keccak256,parseEther,t
 import {generatePrivateKey,privateKeyToAccount} from "viem/accounts";
 import {baseSepolia} from "viem/chains";
 import {managedDeployment,managedSnapshot} from "../lib/managed-jar";
+import {reconcileManagedAction} from "../lib/managed-jar-reconcile";
 import {managedReceipts,managedReports,withManagedOperator,type ManagedIntent} from "../lib/managed-jar-store";
 import {managedJarAbi,managedJarManifest} from "../lib/managed-jar-types";
 import {baseClient,recoverProof} from "../lib/treasury-chain";
@@ -104,8 +105,13 @@ try {
   await mined(await wallet.writeContract({address:unknown,abi:erc20Abi,functionName:"transfer",args:[portfolio.holdJar,3_000_000n]}));
   await mined(await wallet.writeContract({address:testUsdc,abi:erc20Abi,functionName:"transfer",args:[portfolio.settleJar,2_000_000n]}));
   const {timestamp}=await client.getBlock();
-  await mined(await wallet.writeContract({address:factory,abi:managedJarAbi,functionName:"authorize",
-    args:[2_000_000n,1_000_000n,Number(timestamp)+1800,0n]}));
+  const authorizeHash=await wallet.writeContract({address:factory,abi:managedJarAbi,functionName:"authorize",
+    args:[2_000_000n,1_000_000n,Number(timestamp)+1800,0n]});
+  const authorizeReceipt=await mined(authorizeHash);
+  const reconciled=await reconcileManagedAction({deployment,owner:owner.address,hash:authorizeHash,action:"authorize",
+    expected:{revision:"0",budget:"2000000",minimum:"1000000",expiresAt:Number(timestamp)+1800}});
+  assert.equal(reconciled.state,"confirmed");
+  assert.equal(reconciled.block,String(authorizeReceipt.blockNumber));
   await test.mine({blocks:10});
 
   await test.setAutomine(false);

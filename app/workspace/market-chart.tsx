@@ -12,6 +12,21 @@ const MarketPlot = dynamic(() => import("./market-plot"), {
 const calendar = new Intl.DateTimeFormat("en", {month:"short", day:"numeric", timeZone:"UTC"});
 const formatDay = (day: number) => calendar.format(new Date(day * 86_400_000));
 
+function PricePreview({history, range}: {history: MarketHistory; range: number}) {
+  const latest = history.points.at(-1);
+  const points = latest ? history.points.filter(point => point.day > latest.day - range) : [];
+  if (points.length < 2) return null;
+  const low = Math.min(...points.map(point => point.close));
+  const high = Math.max(...points.map(point => point.close));
+  const first = points[0].day;
+  const duration = points[points.length - 1].day - first || 1;
+  const line = points.map(({day, close}) =>
+    `${2 + 96 * (day - first) / duration},${high === low ? 15 : 3 + 24 * (high - close) / (high - low)}`).join(" ");
+  return <svg className="desk-price-preview" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
+    <polyline points={line} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke"/>
+  </svg>;
+}
+
 export function MarketChart({visible,showPriceList=false,headingId="market-chart-title"}:{
   visible:boolean; showPriceList?:boolean; headingId?:string;
 }) {
@@ -86,6 +101,7 @@ export function MarketChart({visible,showPriceList=false,headingId="market-chart
           <TokenMark symbol={symbol} size={25}/>
           <span><strong>{symbol} / USD</strong><small>{last ? formatDay(last.day)+" UTC close" : markets[symbol]===null ? "Unavailable" : "Loading…"}</small></span>
           {last && <span>{new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:symbol==="ETH" ? 2 : 4}).format(last.close)}</span>}
+          {markets[symbol] && <PricePreview history={markets[symbol]} range={range}/>}
         </button>;
       })}
     </div>}

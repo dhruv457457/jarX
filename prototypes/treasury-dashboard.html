@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101010">
+<title>Treasury overview · JarX</title>
+<style>
+@font-face{font-family:Desk;src:url("../public/fonts/dm-sans.woff2");font-weight:100 1000;font-display:swap}
+:root{color-scheme:dark;--ground:#101010;--card:#191919;--rim:#292929;--soft:#a3a3a3;--ink:#f3f3f3;--rail:210px;--radius:12px}
+*{box-sizing:border-box}body{margin:0;background:var(--ground);color:var(--ink);font:15px/1.5 Desk,Arial,sans-serif;font-variant-numeric:tabular-nums}button,input,select{font:inherit;color:inherit}button,a,select{touch-action:manipulation}a{color:inherit;text-decoration:none}button,select{cursor:pointer}button{border:0}button:disabled{cursor:default;opacity:.45}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,svg:focus-visible{outline:2px solid #ddd;outline-offset:3px}
+h1,h2,h3,p,figure,dl,dd{margin:0}h1,h2,h3,strong,b{font-weight:600}h1{font-size:clamp(29px,2.4vw,38px);line-height:1.15;letter-spacing:-.052em}h2{font-size:22px;line-height:1.25;letter-spacing:-.035em}h3{font-size:16px;letter-spacing:-.02em}small,.sub{color:var(--soft);font-size:13px}small{display:block}button,a,select,input{transition:background-color .15s,border-color .15s,color .15s}svg.icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle;flex:none}
+.rail{position:fixed;inset:0 auto 0 0;width:var(--rail);padding:26px 14px 16px;border-right:1px solid #252525;display:flex;flex-direction:column;background:#121212}.brand{display:flex;align-items:center;gap:11px;font-size:28px;font-weight:700;letter-spacing:-1.7px;margin:0 12px 43px}.brand img{width:29px;filter:grayscale(1) brightness(1.3);image-rendering:pixelated}.nav{display:grid;gap:4px}.nav a{display:flex;gap:12px;align-items:center;color:#aaa;border-radius:7px;padding:10px 13px;font-size:14px}.nav a:last-child{margin-top:15px}.nav a:hover,.nav a:focus-visible{color:white;background:#202020}.nav a[aria-current]{background:#282828;color:white}.rail-foot{margin-top:auto}.rex-panel{display:block;border:1px solid var(--rim);border-radius:9px;overflow:hidden;background:#191919;margin:14px 2px}.land{display:block;background:#242424 url("../public/art/rex-basin.webp") center 68%/cover;position:relative;height:79px;filter:grayscale(1);image-rendering:pixelated}.land:after{content:"";position:absolute;right:12%;bottom:4px;width:110px;height:66px;background:url("../public/art/rex-walk.png") left top/auto 132px}.rex-panel:hover .land{filter:grayscale(1) brightness(1.17)}.rex-label{display:flex;justify-content:space-between;padding:9px 13px;color:#ccc;font-size:12px}.user{border-top:1px solid var(--rim);padding:15px 5px 0;display:flex;align-items:center;gap:10px;font-size:13px}.avatar,.token{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#303030;color:#ddd;flex:none}.user small{font-size:11px}
+main{margin-left:var(--rail);padding:0 clamp(22px,4vw,85px) 50px}.wrap{max-width:1400px;margin:auto}.bar,.row,.title,.heading,.identity,.controls,.axis,.tools{display:flex;align-items:center;gap:12px}.bar,.row,.title,.heading,.axis{justify-content:space-between}.bar{height:65px;border-bottom:1px solid #252525;font-size:13px;color:#a6a6a6}.bar b{color:#ddd;font-weight:500}.separator{color:#6f6f6f;margin:0 9px}.sample{display:inline-flex;align-items:center;gap:7px}.sample:before{content:"";width:6px;height:6px;border:1px solid #bbb;border-radius:50%}.title{margin:36px 0 27px}.title p{margin-top:7px;color:var(--soft);font-size:14px}.title time{font-size:13px;color:var(--soft)}.screen[hidden]{display:none}.screen:focus{outline:none}.heading{margin:30px 0 14px}.card,.sheet{background:var(--card);border:1px solid var(--rim);border-radius:var(--radius);box-shadow:inset 0 1px 0 #ffffff04;min-width:0}.card{padding:24px}.sheet{overflow:hidden}.overview-grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr);gap:20px}.kicker{color:#bfbfbf;font-size:14px}.big{font-size:clamp(34px,3.3vw,52px);letter-spacing:-.055em;line-height:1.1;margin:9px 0 6px;font-weight:550}.currency{font-size:15px;color:var(--soft);letter-spacing:0;font-weight:450;margin-left:6px}.change{font-size:13px;color:#c1c1c1}
+.pills,.seg{display:inline-flex;gap:2px;background:#111;border:1px solid #333;border-radius:100px;padding:3px}.pills button,.seg button{padding:4px 10px;border-radius:100px;font-size:12px;background:transparent;color:#aaa}.seg button{font-size:14px;padding:7px 15px}.pills [aria-pressed=true],.seg [aria-pressed=true]{background:#353535;color:#fff}.pills button:hover,.seg button:hover{color:#fff;background:#2c2c2c}
+.plot-wrap{position:relative;margin-top:14px}.chart{width:100%;height:156px;display:block;overflow:visible;cursor:crosshair}.axis{color:#949494;font-size:11px;margin-top:6px}.tip{position:absolute;pointer-events:none;background:#eee;color:#171717;border-radius:5px;padding:4px 7px;font-size:12px;white-space:nowrap;top:0}.holding{padding:21px 0 0}.holding+.holding{border-top:1px solid var(--rim);margin-top:16px;padding-top:15px}.holding .row b{font-size:17px;font-weight:550}.holding small{margin-top:3px}.meter{height:3px;background:#2f2f2f;margin-top:11px;overflow:hidden;border-radius:3px}.meter i{display:block;height:100%;background:#aaa}.holding:nth-last-child(2) .meter i{background:#808080}.holding:last-child .meter i{background:#656565}
+.quiet-link,.btn,.filter,.quiet-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:7px;font-size:13px}.quiet-link,.quiet-btn{color:#bbb;background:transparent;padding:5px 8px}.quiet-link:hover,.quiet-btn:hover{color:white;background:#292929}.btn,.filter{background:#262626;border:1px solid #393939;padding:7px 12px}.btn:hover,.filter:hover{background:#333;border-color:#545454}.primary{background:#eee;color:#181818;border-color:#eee;font-weight:600}.primary:hover{background:white;color:black}
+.list-row{display:grid;grid-template-columns:36px minmax(0,1.4fr) minmax(110px,.75fr) minmax(85px,.55fr) 16px;align-items:center;gap:14px;width:100%;text-align:left;background:transparent;padding:17px 22px;font-size:15px}.list-row+.list-row{border-top:1px solid var(--rim)}.list-row:hover,.list-row:focus-visible{background:#242424}.list-row:hover .arrow{color:white;transform:translateX(2px)}.arrow{color:#898989;transition:transform .15s}.num{text-align:right}.token{border:1px solid #3a3a3a;background:#242424}.sheet table{width:100%;border-collapse:collapse;text-align:left}.sheet th{font-size:12px;font-weight:450;color:var(--soft);background:#1d1d1d}.sheet td,.sheet th{padding:16px 20px;border-bottom:1px solid var(--rim)}.sheet tr:last-child td{border:0}.sheet tbody tr:hover,.sheet tbody tr:focus-within{background:#242424}.jar-button{color:#f3f3f3;background:none;text-align:left;padding:3px 0;font-weight:550}.jar-button:hover{text-decoration:underline}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:15px}.agent-grid,.policy-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}.agent-head{display:flex;gap:12px;align-items:center}.agent-head h2{font-size:19px}.agent-copy{color:var(--soft);margin:16px 0 19px}.rule{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid #303030}.rule dt{color:#aaa}.rule dd{text-align:right}.agent-grid .btn{margin-top:18px}
+.policy-grid{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);margin-top:20px;align-items:start}.policy-grid h2{margin-bottom:7px}.field{display:block;margin:21px 0}.field>span:first-child{display:block;margin-bottom:7px}.input-box{display:flex;align-items:center;border:1px solid #454545;background:#121212;padding:0 12px;border-radius:7px;color:#aaa;gap:7px}.input-box:focus-within{border-color:#ccc}.input-box input{width:100%;padding:11px 0;background:none;border:0;font-size:18px;color:white;outline:none}.field small{margin-top:6px}.form-end{display:flex;align-items:center;gap:14px;margin-top:24px;flex-wrap:wrap}.outcome{border-left:2px solid #aaa;margin-top:20px;padding-left:13px}.outcome strong{display:block}.dialog{width:min(455px,calc(100% - 24px));background:#202020;color:var(--ink);border:1px solid #414141;border-radius:12px;padding:23px}.dialog::backdrop{background:#000a}.dialog dl{margin-top:16px}.dialog .close{font-size:22px}.note{color:var(--soft);margin:12px 0}.empty{padding:20px}
+@media(min-width:1700px){.chart{height:195px}.card{padding:28px}}
+@media(max-width:1080px){:root{--rail:172px}main{padding-inline:24px}.card{padding:19px}.overview-grid{grid-template-columns:minmax(0,1.3fr) minmax(240px,1fr)}.sheet td,.sheet th{padding:13px}}
+@media(max-width:800px){.rail{position:static;width:auto;padding:11px 16px 0;border:0;border-bottom:1px solid var(--rim)}.brand{font-size:23px;margin:0 0 10px}.brand img{width:24px}.nav{display:flex;overflow-x:auto;padding-bottom:5px}.nav a{white-space:nowrap;gap:6px;font-size:13px;padding:7px 10px}.nav a:last-child{margin:0}.rail-foot{display:none}main{margin:0;padding:0 16px 28px}.bar{height:45px}.title{margin:24px 0 20px}.overview-grid{grid-template-columns:1.35fr 1fr}.card{padding:17px}.list-row{padding:14px;gap:8px}.title time{display:none}}
+@media(max-width:620px){.overview-grid,.policy-grid,.agent-grid{grid-template-columns:1fr;gap:13px}.title p{font-size:13px}.holding{padding:10px 0 0}.holding+.holding{margin-top:10px;padding-top:10px}.heading{margin-top:22px}.holding small{font-size:12px}.chart{height:145px}.list-row{grid-template-columns:27px 1fr auto 10px;font-size:13px}.list-row .network{display:none}.list-row small{font-size:11px}.token{width:26px;height:26px}.secondary-col{display:none}.sheet td,.sheet th{padding:11px 9px;font-size:13px}.identity{gap:5px}.tools{flex-wrap:wrap}.toolbar{align-items:flex-start;flex-wrap:wrap}.title{align-items:flex-start}.nav a{padding:7px}.nav .icon{display:none}.seg button{font-size:13px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style><link rel="stylesheet" href="workspace-demo.css"></head><body>
+<a class="skip-link" href="#dashboard-main">Skip to dashboard</a>
+<aside class="rail"><a class="brand" href="#overview"><img src="../public/jarx-mark.svg" alt="">JarX</a><nav class="nav" aria-label="Workspace pages"></nav>
+<div class="rail-foot"><a class="rex-panel" href="#agents"><span class="land" role="img" aria-label="JarX T-Rex in the basin"></span><span class="rex-label"><span id="rail-status"></span> ↗</span></a><div class="user"><span class="avatar">D</span><div>Dhruv<small>Treasury operator</small></div></div></div></aside>
+<main id="dashboard-main"><div class="wrap"><header class="bar"><div>Workspace<span class="separator">/</span><b id="crumb"></b></div><div class="tools"><a class="utility-link" href="#map">Help</a><a class="utility-link" href="#setup">Setup</a><span class="sample">Offline demo</span><button class="btn wallet-connect" data-action="wallet" id="wallet-status">Connect wallet</button></div></header><div id="pages"></div></div></main>
+<dialog class="dialog" aria-labelledby="dialog-title"><div class="row"><h2 id="dialog-title"></h2><button class="quiet-btn close" aria-label="Close">×</button></div><div id="details"></div></dialog>
+<script src="assets/chart.umd.js"></script>
+<script src="assets/market-snapshot.js"></script>
+<script>
+
+'use strict';
+const $=s=>document.querySelector(s);
+const pages=[
+ ['overview','Overview','Treasury overview','Balances and settlements across your three test networks.','vault'],
+ ['jars','Fee sources','Fee sources','See where each network holds fees and how USDC reaches the Base vault.','jar'],
+ ['swap','Fee sources','Swap demo','Try a trade and see the fee the treasury receives.','jar'],
+ ['basket','Fee sources','Buy a fee basket','Review the seller’s offer from a buyer wallet.','basket'],
+ ['agents','Agents','Agents','See what your agents are watching and ask Rex about their next move.','pulse'],
+ ['activity','Activity','Activity','Follow fees, releases, and deliveries through your treasury.','clock'],
+ ['delivery','Delivery','Cross-chain delivery','Bring USDC into the Base vault or send claimed USDC to Ethereum.','route'],
+ ['setup','Wallet & setup','Wallet & setup','Create a treasury, find one you own, or watch a public address.','vault'],
+ ['pricing','Pricing rules','Pricing rules','Set the Base basket price and the conditions for delivering USDC.','settings'],
+ ['map','Resources','Resources','How fee collection, settlement, and delivery fit together.','settings']
+];
+const paths={vault:'<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="12" cy="12" r="3"/>',jar:'<path d="M7 3h10M8 6h8l2 3v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9zM9 15h6"/>',pulse:'<path d="M2 12h5l3-7 4 14 3-7h5"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',settings:'<path d="M3 7h7m4 0h7M3 17h11m4 0h3"/><circle cx="12" cy="7" r="2"/><circle cx="16" cy="17" r="2"/>',route:'<path d="M4 18h10a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h10m-3-3 3 3-3 3"/>',basket:'<path d="m3 10 2 10h14l2-10H3Zm4 0 5-7 5 7m-7 4v3m4-3v3"/>'};
+const icon=name=>`<svg class="icon" aria-hidden="true" viewBox="0 0 24 24">${paths[name]}</svg>`;
+const money=n=>n.toLocaleString('en-US',{maximumFractionDigits:6});
+const row=(k,v)=>`<div class="rule"><dt>${k}</dt><dd>${v}</dd></div>`;
+const jars=[
+ {name:'Base Sepolia',symbol:'━',venue:'Uniswap v3',token:'WETH',value:42.10},
+ {name:'Ethereum Sepolia',symbol:'◇',venue:'Uniswap v3',token:'WETH',value:28.50},
+ {name:'Arc Testnet',symbol:'∿',venue:'Uniswap v4',token:'USDC',value:14}
+];
+const agents=[
+ {name:'Basket buyer',icon:'basket',on:true,note:'Checks whether the selected assets cover the basket price and estimated purchase costs.',mode:'Quote monitoring',decision:'Waiting for the basket price to clear'},
+ {name:'Treasury agent',icon:'route',on:true,note:'Evaluates claimed USDC against delivery costs and the remaining spending grant.',mode:'Authorized delivery',decision:'Tracking the destination credit'}
+];
+const events=[
+ ['route','Delivery submitted','Base Sepolia','25 USDC','14:32','Awaiting destination credit','Ethereum Sepolia'],
+ ['jar','Swap fee collected','Arc Testnet','0.00002 USDC','14:19','Confirmed','Arc wallet'],
+ ['vault','Basket released','Base Sepolia','25 USDC','13:54','Confirmed','Collector vault'],
+ ['jar','Swap fee collected','Ethereum Sepolia','0.00002 WETH','13:41','Confirmed','Ethereum wallet']
+];
+const policy={price:25,cost:2,cap:100,minimum:5,maximum:25,payout:'delivery',recipient:'0x0000000000000000000000000000000000002001'};
+const navParent={pricing:'agents',delivery:'activity',swap:'jars',basket:'jars'};
+function sectionSwitch(id){
+ const tabs=['jars','swap'].includes(id)?[['jars','Collection'],['swap','Swap demo']]:['agents','pricing'].includes(id)?[['agents','Monitoring'],['pricing','Pricing rules']]:['activity','delivery'].includes(id)?[['activity','Receipts'],['delivery','Delivery tracker']]:[];
+ return tabs.length?'<nav class="section-switch" aria-label="Section views">'+tabs.map(([key,label])=>`<a href="#${key}" ${id===key?'aria-current="page"':''}>${label}</a>`).join('')+'</nav>':'';
+}
+$('.nav').innerHTML=pages.filter(([id])=>['overview','jars','agents','activity'].includes(id)).map(([id,label,,,glyph])=>`<a href="#${id}">${icon(glyph)}${label}</a>`).join('');
+$('#pages').innerHTML=pages.map(([id,,title,copy])=>`<section class="screen" data-page="${id}" hidden><div class="title"><div><h1 tabindex="-1">${title}</h1><p>${copy}</p></div></div>${sectionSwitch(id)}<div id="content-${id}"></div></section>`).join('');
+$('.skip-link').onclick=event=>{event.preventDefault();document.querySelector('.screen:not([hidden]) h1')?.focus()};
+const openDetails=(title,content)=>{$('#dialog-title').textContent=title;$('#details').innerHTML=content;$('dialog').showModal()};
+$('.close').onclick=()=>$('dialog').close();
+function renderRoute(focus){
+ const page=pages.find(p=>p[0]===location.hash.slice(1))||pages[0];
+ for(const screen of document.querySelectorAll('.screen'))screen.hidden=screen.dataset.page!==page[0];
+ for(const link of document.querySelectorAll('.nav a')){if(link.hash==='#'+(navParent[page[0]]||page[0]))link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')}
+ $('#crumb').textContent=page[1];document.title=page[2]+' · JarX';window.scrollTo(0,0);
+ for(const utility of document.querySelectorAll('.utility-link')){if(utility.hash==='#'+page[0])utility.setAttribute('aria-current','page');else utility.removeAttribute('aria-current')}
+ if(focus)document.querySelector('.screen:not([hidden]) h1').focus({preventScroll:true});
+}
+const receiptIds=new WeakMap();
+let receiptSequence=0;
+function eventRow(e){
+ if(!receiptIds.has(e))receiptIds.set(e,String(++receiptSequence));
+ const symbol=e[3].split(' ').at(-1);
+ return `<button class="list-row" data-event="${receiptIds.get(e)}"><span class="token">${feeIcon(symbol)}</span><span><strong>${e[1]}</strong><small>${e[5]}</small></span><span class="network sub">${e[2]}</span><span class="num"><strong>${e[3]}</strong><small>${e[4]} UTC</small></span><span class="arrow">›</span></button>`;
+}
+
+$('#pages').addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.hasAttribute('data-event')){const receipt=events.find(item=>receiptIds.get(item)===b.dataset.event);if(receipt)inspectReceipt(describeReceipt(receipt))}
+ if(b.hasAttribute('data-toggle')){const i=+b.dataset.toggle;agents[i].on=!agents[i].on;renderAgents();document.querySelector(`[data-toggle="${i}"]`).focus()}
+});
+let editor='basket';
+const fields={
+ price:['Basket sale price','USDC','The amount a buyer pays for the selected assets.',0.000001,1000000,0.000001],
+ minimum:['Minimum wallet balance','USDC','Start evaluating a payout above this balance.',0.000001,1000000,0.000001],
+ maximum:['Maximum per payout','USDC','Upper limit on each automatic delivery.',0.000001,1000000,0.000001],
+ cost:['Maximum delivery cost','%','Includes the bridge fee and estimated network gas.',0.01,100,0.01],
+ cap:['Total spending grant','USDC','Cumulative amount the worker may send before renewal.',0.000001,1000000,0.000001]
+};
+function renderEditor(){
+ const basket=editor==='basket', keys=basket?['price']:['minimum','maximum','cost','cap'];
+ $('#content-pricing').innerHTML=`<div class="seg" aria-label="Rule category"><button data-mode="basket" aria-pressed="${basket}">Basket sale</button><button data-mode="delivery" aria-pressed="${!basket}">Delivery limits</button></div><div class="policy-grid"><form class="card" id="policy-form"><h2>${basket?'Base basket sale':'Payout rule'}</h2><p class="sub">${basket?'Base Sepolia fee jar':'Base Sepolia → Ethereum Sepolia'}</p>${basket?'':`<label class="field">Monitor<select name="payout" class="filter"><option value="delivery" ${policy.payout==='delivery'?'selected':''}>Wallet delivery</option><option value="claim" ${policy.payout==='claim'?'selected':''}>Vault claim</option></select></label><label class="field" id="recipient-field">Ethereum recipient<input class="filter" name="recipient" pattern="0x[0-9a-fA-F]{40}" value="${policy.recipient}" autocomplete="off" spellcheck="false"></label>`}${keys.map(k=>{const [label,unit,help,min,max,step]=fields[k];return `<label class="field"><span>${label}</span><span class="input-box"><input type="number" name="${k}" value="${policy[k]}" min="${min}" max="${max}" step="${step}" required>${unit}</span><small>${help}</small></label>`}).join('')}<div class="form-end"><button class="btn primary" type="submit">Save rule</button><span class="sub" role="status" id="saved"></span></div></form><aside class="card"><h2>Decision preview</h2><p class="sub">Based on a sample ${basket?'purchase quote':'delivery of 25 USDC'}.</p><div id="preview"></div></aside></div>`;
+ const form=$('#policy-form');
+ function preview(){
+  const monitoring=form.elements.payout?.value;
+  if(monitoring){
+   const isClaim=monitoring==='claim';
+   const recipient=form.elements.recipient;
+   recipient.disabled=isClaim;recipient.required=!isClaim;
+   $('#recipient-field').hidden=isClaim;
+   form.elements.cap.disabled=isClaim;form.elements.cap.closest('.field').hidden=isClaim;
+   form.elements.minimum.closest('label').firstElementChild.textContent=isClaim?'Minimum vault balance':'Minimum wallet balance';
+  }
+  const valid=form.checkValidity(),draft=Object.fromEntries(keys.map(k=>[k,form.elements[k].valueAsNumber]));
+  const dirty=keys.some(k=>draft[k]!==policy[k])||Boolean(monitoring&&(monitoring!==policy.payout||form.elements.recipient.value!==policy.recipient));form.querySelector('[type=submit]').disabled=!valid||!dirty;
+  if(!valid){$('#preview').innerHTML='<p class="note">Enter a valid rule to see the preview.</p>';return}
+  let detail,result,why;
+  if(basket){const q=basketEconomics({price:draft.price});detail=row('Basket resale quote',money(q.gross)+' USDC')+row('After 1% buffer',money(q.buffered)+' USDC')+row('Protocol fee and purchase costs',money(q.protocolFee+q.cost)+' USDC')+row('Buyer margin',money(q.margin)+' USDC');result=state.released?'Basket sold':q.qualifies?'Eligible to buy':'Wait for a better price';why='The buyer requires at least 0.05 USDC after costs.'}
+  else if(monitoring==='claim'){const amount=Math.min(state.claimable,draft.maximum),cost=.15;detail=row('Base vault balance',usd(state.claimable)+' USDC')+row('Suggested claim',usd(amount)+' USDC')+row('Estimated network cost',usd(cost)+' USDC');result=state.claimable<draft.minimum?'Wait for more USDC':(cost/amount*100)>draft.cost?'Wait for lower costs':'Ready for owner review';why='A claim moves USDC to the Base owner wallet.'}
+  else{const fee=.40,limit=25*draft.cost/100;detail=row('Estimated delivery cost','0.40 USDC · 1.6%')+row('Allowed cost',money(limit)+' USDC')+row('Available grant',money(draft.cap)+' USDC');result=draft.minimum>25?'Wait for more USDC':draft.maximum<25?'Reduce payout size':draft.cap<25?'Wait for a larger grant':limit<fee?'Wait for lower costs':'Eligible to deliver';why='This example assumes the grant is unspent.'}
+  $('#preview').innerHTML=`<dl>${detail}</dl><div class="outcome"><strong>${result}</strong><small>${why}</small></div>`;
+ }
+ form.oninput=()=>{$('#saved').textContent='';preview()};
+ form.onsubmit=e=>{e.preventDefault();keys.filter(k=>!form.elements[k].disabled).forEach(k=>policy[k]=form.elements[k].valueAsNumber);if(!basket){policy.payout=form.elements.payout.value;if(policy.payout==='delivery')policy.recipient=form.elements.recipient.value}renderWorkspace();preview();$('#saved').textContent='Saved in this demo'};
+ document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{editor=b.dataset.mode;renderEditor();document.querySelector(`[data-mode="${editor}"]`).focus()});preview();
+}
+
+</script>
+<script src="agent-desk.js"></script>
+<script src="fee-map.js"></script>
+<script src="transaction-demo.js"></script>
+<script src="workspace-demo.js"></script>
+</body></html>

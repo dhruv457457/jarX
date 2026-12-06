@@ -12,14 +12,24 @@ async function main() {
   const key=process.env.JARX_MANAGED_OPERATOR_PRIVATE_KEY;
   if (!key || !isHash(key)) throw new Error("Configure a dedicated managed jar operator key.");
   const account=privateKeyToAccount(key);
+  console.log("Managed jar watcher starting on Base Sepolia.");
   do {
     const deployment=await managedDeployment();
     if (!deployment || !isAddressEqual(deployment.operator,account.address)) throw new Error("Verified managed jar deployment and matching operator required.");
     const delivery=await permissionDeployment(deployment.client);
     if (delivery && isAddressEqual(delivery.operator,account.address)) throw new Error("Use a distinct operator for managed jars and Base delivery.");
     let failed=false;
-    for (const {proof} of await feeWorkspaces()) {
-      try {await checkManagedOwner(deployment,proof,account);} catch {failed=true;console.error("Managed jar check failed; no new unchecked transfer.");}
+    const workspaces=await feeWorkspaces();
+    if (!workspaces.length) console.log("No verified Base workspaces to check.");
+    for (const {proof} of workspaces) {
+      console.log(`Checking managed jars for ${proof.collector}…`);
+      try {
+        const summary=await checkManagedOwner(deployment,proof,account);
+        if (summary) console.log(`${summary.owner}: ${summary.state} — ${summary.reason}${summary.balance===null?"":` (${summary.balance} raw units)`}`);
+      } catch (error) {
+        failed=true;
+        console.error(`Managed jar check failed for ${proof.collector}; no new unchecked transfer.`,error instanceof Error ? error.message : "");
+      }
     }
     if (values.once) {if (failed) process.exitCode=1;return;}
     await delay(15_000);
