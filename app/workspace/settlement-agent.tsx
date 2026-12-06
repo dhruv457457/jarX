@@ -67,7 +67,12 @@ export function useSettlementAgent(owner:Address,active:boolean) {
     };
   },[active,load]);
 
-  return {decision,checking,error,now,refresh:()=>void load("manual"),sync:()=>void load("stored")};
+  function receive(result:SettlementDecision) {
+    setDecision(previous=>previous && previous.checkedAt>result.checkedAt ? previous : result);
+    setNow(Date.now());
+  }
+
+  return {decision,checking,error,now,receive,refresh:()=>void load("manual"),sync:()=>void load("stored")};
 }
 
 export function SettlementAgent({state,selection,onSelect,onReview}:{

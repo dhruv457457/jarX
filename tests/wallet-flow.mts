@@ -237,14 +237,14 @@ try {
   }
   async function openTreasuryAgent() {
     await openSection("Agents");
-    await page.getByRole("navigation",{name:"Choose an agent"}).getByRole("link",{name:"Treasury agent",exact:true}).click();
-    await expect(page.getByRole("heading",{name:"Treasury agent",exact:true})).toBeVisible();
+    await page.getByRole("navigation",{name:"Treasury crew"}).getByRole("link",{name:"Treasury",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Payout rules",exact:true})).toBeVisible();
     await expect(page.getByRole("heading",{name:"Basket buyer",exact:true})).toBeHidden();
   }
   const openDelivery = (name: string) => page.getByRole("navigation", {name:"Delivery routes"}).getByRole("link", {name, exact:true}).click();
   await expect(page.getByRole("heading", { name: "Treasury overview", exact: true })).toBeVisible({timeout:30000});
   await openTreasuryAgent();
-  await expect(page.getByRole("heading", { name: "Treasury agent", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Payout rules", exact: true })).toBeVisible();
   await openSection("Activity");
   await page.getByRole("link", {name:"Delivery tracker", exact:true}).click();
   await openDelivery("Base → Ethereum");
@@ -445,7 +445,7 @@ try {
   await collection.getByRole("link",{name:/Review basket/}).click();
   await expect(page.getByRole("heading",{name:"Base fee basket"})).toBeVisible();
   await openSection("Agents");
-  await page.getByRole("navigation",{name:"Choose an agent"}).getByRole("link",{name:"Basket buyer",exact:true}).click();
+  await page.getByRole("navigation",{name:"Treasury crew"}).getByRole("link",{name:"Basket buyer",exact:true}).click();
   await page.getByRole("button",{name:"Check buyer decision"}).click();
   await expect(page.getByText("Waiting for the first fee.")).toBeVisible();
   await openBasketSale();
@@ -568,16 +568,23 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   await openSection("Agents");
-  const agentPicker = page.getByRole("navigation",{name:"Choose an agent"});
-  await expect(agentPicker.getByRole("link")).toHaveCount(6);
-  await agentPicker.getByRole("link",{name:"Price & risk",exact:true}).click();
+  const agentPicker = page.getByRole("navigation",{name:"Treasury crew"});
+  await expect(agentPicker.getByRole("link")).toHaveCount(4);
+  await expect.poll(()=>agentPicker.locator("img").evaluateAll(images=>
+    images.filter(image=>image instanceof HTMLImageElement && image.complete && image.naturalWidth>0).length)).toBe(4);
+  await page.getByRole("button",{name:"Run treasury review"}).click();
+  const rexReview=page.getByRole("region",{name:"Treasury review"});
+  await expect(rexReview.getByText(/Rule-based review/)).toBeVisible({timeout:35_000});
+  await expect(rexReview.getByRole("link")).toBeVisible();
+  await expect(page.locator("#agents").getByText("Projected jar proceeds",{exact:true})).toHaveCount(0);
+  const rexTools=page.getByRole("navigation",{name:"Rex tools"});
+  await rexTools.getByRole("link",{name:"Prices & risk",exact:true}).click();
   const priceList = page.getByRole("group",{name:"Token price list"});
   await expect(priceList.getByRole("button",{name:/USDC \/ USD/})).toContainText("$1.0003");
   await priceList.getByRole("button",{name:/USDC \/ USD/}).click();
   await expect(page.locator("#agent-prices").getByLabel("Market token")).toHaveValue("USDC");
-  await agentPicker.getByRole("link",{name:"Settlement",exact:true}).click();
+  await rexTools.getByRole("link",{name:"Settlement routes",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Settlement comparison"})).toBeVisible();
-  await expect(page.getByText("Projected jar proceeds",{exact:true})).toBeVisible();
   const basketPosition = page.getByRole("rowheader",{name:/Base Sepolia · Basket/});
   await expect(basketPosition).toBeVisible({timeout:35_000});
   const assetLabel = await basketPosition.getByText("Base Sepolia · Basket",{exact:true}).boundingBox();
@@ -587,13 +594,13 @@ try {
   await page.getByRole("textbox",{name:"Ask about your treasury"}).fill("hi");
   await page.getByRole("button",{name:"Send",exact:true}).click();
   await expect(page.getByRole("region",{name:"Ask Rex"}).getByText("Hi. Want to check what you can claim or compare settlement routes?")).toBeVisible();
-  await expect(page.getByRole("region",{name:"Latest agent activity"})).toContainText("Hi. Want to check");
-  await agentPicker.getByRole("link",{name:"Settlement",exact:true}).click();
+  await expect(page.getByRole("region",{name:"Crew activity"})).toContainText("Hi. Want to check");
+  await rexTools.getByRole("link",{name:"Settlement routes",exact:true}).click();
   await page.reload();
   await expect(page.getByRole("rowheader",{name:/Base Sepolia · Basket/})).toBeVisible({timeout:15_000});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   await openTreasuryAgent();
-  await expect(page.getByRole("navigation",{name:"Choose an agent"}).getByRole("link",{name:"Basket buyer"})).toBeVisible();
+  await expect(page.getByRole("navigation",{name:"Treasury crew"}).getByRole("link",{name:"Basket buyer"})).toBeVisible();
   await openBasketSale();
   await expect(workspaceNav.getByRole("link")).toHaveCount(4);
   for (const name of ["Overview", "Fee sources", "Agents", "Activity"]) {

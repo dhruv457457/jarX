@@ -61,12 +61,12 @@ export type Operations = Awaited<ReturnType<typeof readOperations>>;
 
 // Refresh the existing decision makers and reconcile a pending receipt. The
 // operator worker retains responsibility for execution under on-chain grants.
-export async function runOperationsChecks(proof: TreasuryProof, trackDelivery: boolean) {
+export async function runOperationsChecks(proof: TreasuryProof, trackDelivery: boolean, checkBasket = true) {
   const owner = proof.collector;
   const [agent,deliveries] = await Promise.all([treasuryAgent(owner),trackDelivery ? deliveryHistory(owner) : []]);
   const pending = deliveries.find(delivery=>pendingDeliveryStates.includes(delivery.state));
   const checks = [
-    {label:"Basket buyer",run:async()=>saveBuyerReview(owner,buyerReview(await checkBuyer(proof)))},
+    ...(checkBasket ? [{label:"Basket buyer",run:async()=>saveBuyerReview(owner,buyerReview(await checkBuyer(proof)))}] : []),
     ...(agent.rule?.enabled ? [{label:"Payout rule",run:()=>runTreasuryCheck(proof)}] : []),
     ...(pending ? [{label:"Delivery receipt",run:()=>refreshDelivery(owner,pending.sourceHash,undefined,
       pending.route,pending.route && pending.route!=="base-ethereum" ? proof.vault : undefined)}] : []),

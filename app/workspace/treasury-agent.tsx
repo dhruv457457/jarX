@@ -79,7 +79,7 @@ export function TreasuryAgent({owner,refresh,canReview,onReview}:{
   const decision = data?.decision;
   return <section className="payout-activity" aria-labelledby="treasury-agent-title">
     <div className="desk-decision-head">
-      <h2 id="treasury-agent-title" tabIndex={-1}>Treasury agent</h2>{rule?.enabled && <button type="button" className="workspace-secondary" disabled={busy}
+      <h2 id="treasury-agent-title" tabIndex={-1}>Payout rules</h2>{rule?.enabled && <button type="button" className="workspace-secondary" disabled={busy}
       onClick={()=>void run({action:"check"})}>Check payout rule</button>}</div>
     {!data && !loadError && <LoadingGlass label="Reading payout rule…" />}
     {data && !decision && <p className="desk-verdict">{rule?.enabled ? "Check the saved rule to evaluate a payout." : "Set a payout rule to monitor your USDC balance."}</p>}

@@ -214,7 +214,7 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
     <section className="desk-pane" id="agents" hidden={view !== "agents"}>
       <AgentWorkspace key={proof.collector+proof.vault} owner={proof.collector} vault={proof.vault}
         active={view==="agents"} anchor={anchor} data={data} revision={revision}
-        canReviewClaim={canReviewClaim} onReviewPayout={reviewPayout} onReviewSettlement={reviewSettlement}/>
+        canReviewClaim={canReviewClaim} onReviewPayout={reviewPayout} onReviewSettlement={reviewSettlement} onChecked={refresh}/>
     </section>
 
     <section className="desk-pane" id="activity" hidden={view !== "activity"}>

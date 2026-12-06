@@ -98,7 +98,7 @@ export function DeliveryAuthorization({owner,route="base-ethereum",vault}: {owne
         {incoming && <label>Maximum cost (%)<input name="fee" inputMode="decimal" defaultValue="2" required /></label>}
         <label>Permission expires after<select name="hours" defaultValue="24"><option value="1">1 hour</option><option value="24">24 hours</option><option value="168">7 days</option></select></label>
         <button type="submit" className="workspace-secondary" disabled={busy}>{active ? "Replace permission in 1Shot" : "Authorize in 1Shot"}</button>
-      </form> : <p>Save an enabled <a href="#treasury-agent-title">treasury agent rule</a> with an Ethereum Sepolia recipient first.</p>}
+      </form> : <p>Save an enabled <a href="#treasury-agent-title">payout rule</a> with an Ethereum Sepolia recipient first.</p>}
     </>}
     {incoming && Boolean(data?.decisions?.length) && <div>
       <h3>Settlement decisions</h3>

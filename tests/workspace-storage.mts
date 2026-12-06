@@ -14,7 +14,7 @@ import { claim, attach, workspaceState, startJob, recordSubmission, recordSwap, 
   availableConversion, linkDeliveryConversion, recordConversion, incomingDecisions, saveIncomingDecision } from "../lib/workspace-store";
 import { assessTreasury, parseTreasuryRule } from "../lib/treasury-policy";
 import { bridgeEconomics, estimatedIncoming, reviewableVaultCredit, settlementState, type SettlementDecision, type SettlementPosition } from "../lib/settlement-decision";
-import { answerOperations } from "../lib/operations-chat";
+import { answerOperations, chooseReviewAction } from "../lib/operations-chat";
 import type { TreasuryProof } from "../lib/treasury-types";
 import { createServer } from "node:net";
 
@@ -59,6 +59,32 @@ try {
   assert.deepEqual(await dailyFees(b,0),[]);
   assert.equal((await Promise.all(Array.from({length:6},()=>reserveChatCall(a,2)))).filter(Boolean).length,2);
   assert.equal(await reserveChatCall(b,2),false);
+  const originalFetch = globalThis.fetch;
+  const originalLlm = process.env.JARX_LLM_ENABLED;
+  const originalKey = process.env.OPENROUTER_API_KEY;
+  const originalLimit = process.env.JARX_LLM_DAILY_CALL_LIMIT;
+  try {
+    process.env.JARX_LLM_ENABLED = "true";
+    process.env.OPENROUTER_API_KEY = "fixture";
+    process.env.JARX_LLM_DAILY_CALL_LIMIT = "10";
+    let suggested = "delivery";
+    globalThis.fetch = async (input,init)=>{
+      assert.equal(input,"https://openrouter.ai/api/v1/chat/completions");
+      const schema = JSON.parse(String(init?.body)).response_format.json_schema.schema;
+      assert.deepEqual(schema.properties.action.enum,["claim","delivery"]);
+      return Response.json({choices:[{message:{content:JSON.stringify({action:suggested})}}]});
+    };
+    const candidates = [{id:"claim",evidence:"2 test USDC can be claimed."},{id:"delivery",evidence:"Awaiting attestation."}];
+    assert.equal(await chooseReviewAction(a,candidates),"delivery");
+    suggested = "submit-transfer";
+    assert.equal(await chooseReviewAction(a,candidates),undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [key,value] of Object.entries({JARX_LLM_ENABLED:originalLlm,OPENROUTER_API_KEY:originalKey,JARX_LLM_DAILY_CALL_LIMIT:originalLimit})) {
+      if (value===undefined) delete process.env[key];
+      else process.env[key]=value;
+    }
+  }
   const estimate = bridgeEconomics({expected:5_000_000n,expectedFee:60_000n,minimum:5_000_000n,
     circleCap:70_000n,sourceCost:30_000n,costBps:200});
   assert.equal(estimate.minimum,"4930000");
