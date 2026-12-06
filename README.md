@@ -4,7 +4,7 @@
 
 <h1 align="center">JarX</h1>
 
-<p align="center"><strong>Many fee tokens. One USDC payout.</strong></p>
+<p align="center"><strong>Your app earns fees in WETH, PEPE, and tokens you’ve never heard of. JarX agents manage them across chains, hold what needs review, and settle eligible fees into USDC you can claim.</strong></p>
 
 <p align="center">
   <a href="https://jar-x.vercel.app/">Live demo</a> ·
