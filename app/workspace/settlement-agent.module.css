@@ -35,3 +35,12 @@
   .agent .metrics > div, .details { padding: 12px; }
   .positions th, .positions td { padding-inline: 8px; }
 }
+.positionText { display: grid; align-self: center; gap: 2px; }
+:global(.dashboard-shell) .positions .position { grid-template-columns: auto 1fr; align-items: center; column-gap: 8px; }
+.compact { display: none; }
+.detailsFooter { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 640px) {
+  .positions .wide { display: none; }
+  .compact { display: grid; grid-column: 2; font-size: .8rem; font-weight: 400; gap: 2px; }
+  .positions th, .positions td { white-space: normal; }
+}

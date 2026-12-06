@@ -1,149 +1,122 @@
 "use client";
 
 import { ArrowRight, RotateCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { formatUnits, type Address } from "viem";
 import {
-  estimatedIncoming, reviewableVaultCredit, settlementNetworks, settlementQuoteExpired, settlementReason, settlementState,
+  reviewableVaultCredit, settlementNetworks, settlementQuoteExpired, settlementReason, settlementState,
   type SettlementDecision, type SettlementPosition,
 } from "../../lib/settlement-decision";
-import { OperationsChat } from "./operations-chat";
+import { NetworkMark } from "./workspace-assets";
 import styles from "./settlement-agent.module.css";
 
 const endpoint = "/api/workspace/settlement-comparison";
 const labels = {review:"Review",waiting:"Waiting",unavailable:"Unavailable",empty:"No balance"} as const;
+const networkIndex = {base:0,ethereum:1,arc:2} as const;
 const usdc = (amount:string|null|undefined) => amount == null ? "—" : `${formatUnits(BigInt(amount),6)} test USDC`;
 const time = (milliseconds:number) => new Date(milliseconds).toLocaleString(undefined,{dateStyle:"short",timeStyle:"short"});
 
-export function SettlementAgent({owner,vault,claimable,active,chatAnchor,onReview}:{
-  owner:Address; vault:Address; claimable?:string; active:boolean; chatAnchor:boolean;
-  onReview:(position:SettlementPosition)=>void;
-}) {
+export function useSettlementAgent(owner:Address,active:boolean) {
   const [decision,setDecision] = useState<SettlementDecision|null>(null);
-  const [selection,setSelection] = useState<string>();
   const [checking,setChecking] = useState(false);
-  const [loaded,setLoaded] = useState(false);
   const [error,setError] = useState("");
-  const [chatOpen,setChatOpen] = useState(false);
   const [now,setNow] = useState(0);
   const inFlight = useRef<AbortController|null>(null);
-  const chatVisible = chatOpen || chatAnchor;
 
-  useEffect(()=>{
-    if (!active) return;
-    const timer = setInterval(()=>setNow(Date.now()),5_000);
-    return ()=>clearInterval(timer);
-  },[active]);
-  useEffect(()=>{
-    if (!active || loaded) return;
-    const controller = new AbortController();
-    async function load() {
-      try {
-        const response = await fetch(endpoint,{headers:{"X-JarX-Account":owner},signal:controller.signal});
-        if (!response.ok) throw new Error();
-        const {decision:stored} = await response.json();
-        if (controller.signal.aborted || inFlight.current) return;
-        setDecision(stored);
-        setNow(Date.now());
-        setLoaded(true);
-      } catch {
-        if (!controller.signal.aborted) setError("Couldn’t load the last comparison. Check again for current routes.");
-      }
-    }
-    void load();
-    return ()=>controller.abort();
-  },[active,loaded,owner]);
-  useEffect(()=>()=>inFlight.current?.abort(),[]);
-
-  async function refresh() {
-    if (inFlight.current) return;
+  const load = useCallback(async (mode:"auto"|"manual"|"stored") => {
+    if (inFlight.current || document.visibilityState==="hidden") return;
     const controller = new AbortController();
     inFlight.current = controller;
     setChecking(true);
     setError("");
     try {
-      const response = await fetch(endpoint,{method:"POST",headers:{"X-JarX-Account":owner},signal:controller.signal});
+      const headers = {"X-JarX-Account":owner,"Content-Type":"application/json"};
+      const signal = controller.signal;
+      const response = await fetch(endpoint,mode==="stored" ? {headers,signal}
+        : {method:"POST",headers,body:JSON.stringify({mode}),signal});
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
       if (!controller.signal.aborted) {
-        setDecision(result.decision);
+        setDecision(previous=>result.decision && (!previous || result.decision.checkedAt>=previous.checkedAt)
+          ? result.decision : previous);
         setNow(Date.now());
-        setLoaded(true);
       }
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Couldn’t check the settlement routes.");
     } finally {
-      inFlight.current = null;
-      if (!controller.signal.aborted) setChecking(false);
+      if (inFlight.current===controller) {
+        inFlight.current = null;
+        setChecking(false);
+      }
     }
-  }
+  },[owner]);
 
+  useEffect(()=>{
+    if (!active) return;
+    const refresh = () => { if (document.visibilityState==="visible") void load("auto"); };
+    refresh();
+    const quotes = setInterval(refresh,40_000);
+    const clock = setInterval(()=>setNow(Date.now()),5_000);
+    document.addEventListener("visibilitychange",refresh);
+    return ()=>{
+      clearInterval(quotes);
+      clearInterval(clock);
+      document.removeEventListener("visibilitychange",refresh);
+      inFlight.current?.abort();
+      inFlight.current = null;
+    };
+  },[active,load]);
+
+  return {decision,checking,error,now,refresh:()=>void load("manual"),sync:()=>void load("stored")};
+}
+
+export function SettlementAgent({state,selection,onSelect,onReview}:{
+  state:ReturnType<typeof useSettlementAgent>; selection?:string; onSelect:(id:string)=>void;
+  onReview:(position:SettlementPosition)=>void;
+}) {
+  const {decision,checking,error,now,refresh} = state;
   const positions = decision?.positions ?? [];
   const selected = positions.find(row=>row.id===selection) ??
     positions.find(row=>settlementState(row,now)==="review") ?? positions[0];
-  const latestBalance = claimable ?? decision?.claimable;
-
-  async function revealDecision(position:string,decisionId?:string) {
-    setSelection(position);
-    if (!decisionId || decision?.id===decisionId) return;
-    try {
-      const response = await fetch(endpoint,{headers:{"X-JarX-Account":owner}});
-      if (!response.ok) return;
-      const {decision:stored} = await response.json();
-      if (stored?.id===decisionId) {
-        setDecision(stored);
-        setNow(Date.now());
-        setLoaded(true);
-      }
-    } catch {
-      setError("Couldn’t open that comparison. Check routes again for current data.");
-    }
-  }
-
-  const projected = decision ? estimatedIncoming(decision,now) : null;
   const staleSelection = selected && settlementQuoteExpired(selected,now);
-  const reviewable = selected && reviewableVaultCredit(selected,now)!==null;
+  const reviewable = !checking && selected && reviewableVaultCredit(selected,now)!==null;
   return <section className={styles.agent} aria-labelledby="settlement-comparison">
-    <dl className={styles.metrics}>
-      <div><dt>Available to claim</dt><dd>{usdc(latestBalance)}</dd><a href="#vault-balance-title">Open payout vault <ArrowRight size={13}/></a></div>
-      <div><dt>Projected jar proceeds</dt>
-        <dd data-empty={projected===null}>{projected===null
-          ? decision ? "No jar routes ready" : "Check routes for an estimate" : usdc(projected)}</dd>
-        <small>Wallet quotes are shown per route. Choose a wallet amount in review.</small></div>
-    </dl>
     <div className={styles.heading}>
       <div><h2 id="settlement-comparison">Settlement comparison</h2>
-        {decision && <small>Checked {time(decision.checkedAt)} · {decision.costBps/100}% cost limit{decision.policyRevision===null ? " (default)" : ""}</small>}
+        {decision && <small>Checked <time dateTime={new Date(decision.checkedAt).toISOString()}>{time(decision.checkedAt)}</time>
+          {" · "}{decision.costBps/100}% cost limit{decision.policyRevision===null ? " (default)" : ""}</small>}
       </div>
       <div className={styles.actions}>
-        <button className="workspace-secondary" type="button" onClick={()=>{
-          if (chatAnchor) window.location.hash = "agents";
-          setChatOpen(!chatVisible);
-        }}
-          aria-expanded={chatVisible} aria-controls="operations-chat-title">{chatVisible ? "Close Rex" : "Ask Rex"}</button>
-        <button className="workspace-primary" type="button" onClick={()=>void refresh()} disabled={checking}>
+        <button className="workspace-primary" type="button" onClick={refresh} disabled={checking} data-checking={checking}>
           <RotateCw size={15}/>{checking ? "Checking routes…" : "Check routes"}
         </button>
       </div>
     </div>
     {error && <p className="setup-error" role="alert">{error}</p>}
-    <div className={styles.body} data-chat={chatVisible}>
-      <div className={styles.comparison}>
-        {!decision && <p role="status">{checking || !loaded && !error ? "Checking for a saved comparison…" :
-          "Check routes to compare sale and delivery estimates across your fee positions."}</p>}
+    <div className={styles.body}>
+      <div className={styles.comparison} aria-busy={checking}>
+        {!decision && <p role="status">{checking ? "Checking current routes…" : "No route comparison yet."}</p>}
         {decision && <>
           <div className={styles.positions}>
             <table>
-              <thead><tr><th scope="col">Position</th><th scope="col">Route</th><th scope="col">Minimum if settled</th><th scope="col">Status</th></tr></thead>
+              <thead><tr><th scope="col">Position</th><th className={styles.wide} scope="col">Route</th>
+                <th className={styles.wide} scope="col">Minimum if settled</th><th scope="col">Status</th></tr></thead>
               <tbody>{positions.map(position=>{
                 const state = settlementState(position,now);
+                const minimum = reviewableVaultCredit(position,now);
                 return <tr key={position.id} data-selected={selected?.id===position.id}>
-                  <th scope="row"><button className={styles.position} type="button" onClick={()=>setSelection(position.id)} aria-pressed={selected?.id===position.id}>
-                    <span>{settlementNetworks[position.network]} · {position.asset}</span>
-                    <small>{position.wallet ? "Wallet preview" : position.holding}</small>
+                  <th scope="row"><button className={styles.position} type="button" onClick={()=>onSelect(position.id)} aria-pressed={selected?.id===position.id}>
+                    <NetworkMark index={networkIndex[position.network]} />
+                    <span className={styles.positionText}>
+                      <span>{settlementNetworks[position.network]} · {position.asset}</span>
+                      <small>{position.wallet ? "Wallet preview" : position.holding}</small>
+                    </span>
+                    <span className={styles.compact}>{position.action}
+                      {minimum!==null && <small>{usdc(minimum)} minimum</small>}
+                    </span>
                   </button></th>
-                  <td>{position.action}</td>
-                  <td>{usdc(reviewableVaultCredit(position,now))}</td>
+                  <td className={styles.wide}>{position.action}</td>
+                  <td className={styles.wide} aria-label={minimum===null ? "No actionable quote" : undefined}>{usdc(minimum)}</td>
                   <td><span className={styles.state} data-state={state}>{settlementQuoteExpired(position,now) ? "Quote expired" : labels[state]}</span></td>
                 </tr>;
               })}</tbody>
@@ -168,16 +141,16 @@ export function SettlementAgent({owner,vault,claimable,active,chatAnchor,onRevie
             {settlementState(selected,now)==="waiting" && <p className={styles.wait}>{selected.buyer
               ? "Check again after the jar receives more fees or the sale price changes."
               : "Check again when the balance grows or route costs fall."}</p>}
-            {selected.block && <small>Source block {selected.block}</small>}
-            <div className={styles.actions}>
+            <div className={styles.detailsFooter}>
+              {selected.block && <small>Source block {selected.block}</small>}
               {reviewable && <button className="workspace-secondary" type="button"
-                onClick={()=>onReview(selected)}>Open {selected.asset==="Basket" ? "basket sale" : "route"} review <ArrowRight size={13}/></button>}
+                onClick={()=>{
+                  if (settlementQuoteExpired(selected)) refresh();
+                  else onReview(selected);
+                }}>Review {selected.asset==="Basket" ? "basket sale" : "route"} <ArrowRight size={13}/></button>}
             </div>
           </article>}
         </>}
-      </div>
-      <div hidden={!chatVisible}>
-        <OperationsChat owner={owner} vault={vault} position={selected?.id} onDecision={revealDecision} />
       </div>
     </div>
   </section>;

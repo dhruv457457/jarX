@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type Address } from "viem";
 import { arcWalletRpcUnavailable } from "./arc-relayer";
-import { checkBuyer } from "./buyer";
+import { buyerReview, checkBuyer } from "./buyer";
 import { conversionQuote } from "./conversion";
 import { conversionVenue } from "./conversion-types";
 import { getDeliveryQuote } from "./delivery";
@@ -12,7 +12,7 @@ import { sourceJarFactory, sourceJars } from "./source-jar";
 import { burnSourceJar } from "./source-jar-types";
 import { quotePool } from "./swap-chain";
 import { baseTestId, testUsdc, type TreasuryProof } from "./treasury-types";
-import { saveSettlementComparison, treasuryAgent } from "./workspace-store";
+import { saveBuyerReview, saveSettlementComparison, treasuryAgent } from "./workspace-store";
 
 const defaultCostBps = 200;
 type SourceRoute = "ethereum-base" | "arc-base";
@@ -34,6 +34,7 @@ async function baseBasket(proof: TreasuryProof): Promise<{position:SettlementPos
     return {position:unavailable(holding,"Base basket data is unavailable."),claimable:vault?.amounts[0] ?? null};
   }
   const {snapshot,state} = buyer;
+  await saveBuyerReview(proof.collector,buyerReview(buyer));
   const verdicts = {
     eligible:"This basket meets the buyer’s resale and margin rules. Proceeds arrive when a buyer pays for the basket.",
     wait:"The buffered resale value falls short of the buyer’s price, costs or minimum margin.",

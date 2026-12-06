@@ -12,26 +12,48 @@ const MarketPlot = dynamic(() => import("./market-plot"), {
 const calendar = new Intl.DateTimeFormat("en", {month:"short", day:"numeric", timeZone:"UTC"});
 const formatDay = (day: number) => calendar.format(new Date(day * 86_400_000));
 
-export function MarketChart({ visible }: { visible: boolean }) {
+export function MarketChart({visible,showPriceList=false,headingId="market-chart-title"}:{
+  visible:boolean; showPriceList?:boolean; headingId?:string;
+}) {
   const [asset, setAsset] = useState<MarketAsset>("ETH");
   const [range, setRange] = useState(30);
   const [selected, setSelected] = useState<number | null>(null);
-  const [data, setData] = useState<MarketHistory | null>(null);
-  const [error, setError] = useState("");
+  const [markets,setMarkets] = useState<Partial<Record<MarketAsset,MarketHistory|null>>>({});
+  const data = markets[asset];
+  const [errors,setErrors] = useState<Partial<Record<MarketAsset,boolean>>>({});
+  const error = errors[asset] ? "Market prices could not refresh." : "";
   const [retry, setRetry] = useState(0);
+  const requestedAsset = showPriceList ? null : asset;
   useEffect(() => {
+    if (!visible) return;
     const controller = new AbortController();
-    void fetch("/api/market?asset=" + asset, { signal:controller.signal })
-      .then(async response => {
-        if (!response.ok) throw new Error();
-        const result: MarketHistory = await response.json();
-        if (!controller.signal.aborted) setData(result);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setError("Market prices could not load.");
-      });
-    return () => controller.abort();
-  }, [asset, retry]);
+    const requested = requestedAsset ? [requestedAsset] : Object.keys(marketAssets) as MarketAsset[];
+    async function load() {
+      await Promise.all(requested.map(async symbol=>{
+        try {
+          const response = await fetch("/api/market?asset="+symbol,{signal:controller.signal});
+          if (!response.ok) throw new Error();
+          const result:MarketHistory = await response.json();
+          if (!controller.signal.aborted) {
+            setMarkets(previous=>({...previous,[symbol]:result}));
+            setErrors(previous=>({...previous,[symbol]:false}));
+          }
+        } catch {
+          if (!controller.signal.aborted) {
+            setMarkets(previous=>({...previous,[symbol]:previous[symbol] ?? null}));
+            setErrors(previous=>({...previous,[symbol]:true}));
+          }
+        }
+      }));
+    }
+    void load();
+    const timer = setInterval(()=>{ if (document.visibilityState==="visible") void load(); },300_000);
+    return ()=>{controller.abort(); clearInterval(timer);};
+  },[requestedAsset,retry,visible]);
+  function choose(symbol:MarketAsset) {
+    setAsset(symbol);
+    setSelected(null);
+  }
   const format = useMemo(() => {
     const digits = asset === "ETH" ? 2 : 4;
     return new Intl.NumberFormat("en-US", { style:"currency", currency:"USD", minimumFractionDigits:digits, maximumFractionDigits:digits }).format;
@@ -55,15 +77,23 @@ export function MarketChart({ visible }: { visible: boolean }) {
     if (point?.close != null) setSelected(point.day);
   }, [points]);
 
-  return <section className="treasury-panel market-chart" aria-labelledby="market-chart-title">
-    <h2 className="desk-sr" id="market-chart-title">Token prices</h2>
+  return <section className="treasury-panel market-chart" aria-labelledby={headingId}>
+    <h2 className={showPriceList ? undefined : "desk-sr"} id={headingId}>Token prices</h2>
+    {showPriceList && <div className="desk-agent-prices" role="group" aria-label="Token price list">
+      {(Object.keys(marketAssets) as MarketAsset[]).map(symbol=>{
+        const last = markets[symbol]?.points.at(-1);
+        return <button type="button" key={symbol} aria-pressed={symbol===asset} onClick={()=>choose(symbol)}>
+          <TokenMark symbol={symbol} size={25}/>
+          <span><strong>{symbol} / USD</strong><small>{last ? formatDay(last.day)+" UTC close" : markets[symbol]===null ? "Unavailable" : "Loading…"}</small></span>
+          {last && <span>{new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:symbol==="ETH" ? 2 : 4}).format(last.close)}</span>}
+        </button>;
+      })}
+    </div>}
     <div className="desk-market-controls">
       <label className="desk-market-asset">
         <TokenMark symbol={asset} size={36} />
         <span className="desk-sr">Market token</span>
-        <select value={asset} onChange={event => {
-          setAsset(event.target.value as MarketAsset); setSelected(null); setData(null); setError("");
-        }}>
+        <select value={asset} onChange={event=>choose(event.target.value as MarketAsset)}>
           {Object.entries(marketAssets).map(([symbol, info]) => <option key={symbol} value={symbol}>{info.name} / USD</option>)}
         </select>
       </label>
@@ -78,9 +108,10 @@ export function MarketChart({ visible }: { visible: boolean }) {
     </div>
     {visible && first && latest && current ? <MarketPlot points={points} index={points.indexOf(current)}
       onSelect={select} format={format} label={`${asset} daily USD closes from ${first.label} to ${latest.label}. Use arrow keys to inspect.`} />
-      : <div className="desk-market-plot">{error ? <p role="status">{error} <button type="button" onClick={() => { setError(""); setRetry(value=>value + 1); }}>Retry</button></p> : data?.asset === asset && !first ? <p>No daily prices available for this period.</p> : <LoadingGlass label="Loading market history…" />}</div>}
+      : <div className="desk-market-plot">{error ? <p role="status">{error} <button type="button" onClick={() => { setErrors(previous=>({...previous,[asset]:false})); setRetry(value=>value + 1); }}>Retry</button></p> : data?.asset === asset && !first ? <p>No daily prices available for this period.</p> : <LoadingGlass label="Loading market history…" />}</div>}
+    {error && first && <p role="status">{error} Showing the last available close.</p>}
     <div className="desk-market-caption">
-      <small>Daily market closes in USD · {marketAssets[asset].source}</small>
+      <small>Daily market closes in USD · {data?.source ?? marketAssets[asset].source}</small>
       {current?.close != null && <output>{current.label} · {format(current.close)}</output>}
     </div>
   </section>;

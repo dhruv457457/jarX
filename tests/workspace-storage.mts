@@ -87,7 +87,7 @@ try {
   const compare = await answerOperations("Compare settlement routes",null,proof,noActivity);
   const arc = await answerOperations("What about Arc?",compare.context,proof,noActivity);
   assert.equal(arc.context.position,"arc-jar");
-  assert.match(arc.text,/4\.93 test USDC/);
+  assert.ok(arc.facts?.some(fact=>fact.label==="Minimum vault credit" && fact.value==="4.93 test USDC"));
   const basket: SettlementPosition = {...position,id:"base-basket",network:"base",asset:"Basket",state:"waiting",
     minimum:"100000",expected:"100000",buyer:{price:"100000",resale:"7074",gas:"20011"},
     reason:"Estimated resale proceeds fall short of the buyer’s costs."};
@@ -95,8 +95,8 @@ try {
   assert.equal(reviewableVaultCredit(position,expiry),null);
   await saveSettlementComparison(a,b,{...comparison,checkedAt:Date.now(),positions:[basket]});
   const buyerAnswer = await answerOperations("Why is the buyer waiting?",null,proof,noActivity);
-  assert.match(buyerAnswer.text,/receive 0\.1 test USDC if someone buys/);
-  assert.doesNotMatch(buyerAnswer.text,/minimum projected|quoted minimum/);
+  assert.ok(buyerAnswer.facts?.some(fact=>fact.label==="Vault receives if sold" && fact.value==="0.1 test USDC"));
+  assert.ok(!buyerAnswer.facts?.some(fact=>fact.label==="Minimum vault credit"));
   const release = {amount:"25000000",block:"103",blockHash:hash};
   const withdrawal = {amount:"10000000",block:"104",blockHash:hash};
   await recordPayout(a,"release",hash,release);

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useAnimate } from "motion/react-mini";
 import { LoadingGlass } from "./loading-glass";
-import { Activity, ArrowRight, BookOpen, GlassWater, ReceiptText, RotateCw, ShoppingBasket } from "lucide-react";
+import { ArrowRight, BookOpen, GlassWater, ReceiptText, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Address, Hex } from "viem";
 import { arcTestId } from "../../lib/arc-swap";
@@ -12,7 +12,7 @@ import { swapVenues } from "../../lib/swap-types";
 import type { TreasuryDecision } from "../../lib/treasury-policy";
 import type { RecordingChain } from "../../lib/swap-run-types";
 import { baseTestId, type Source, type TreasuryProof } from "../../lib/treasury-types";
-import { BuyerReview } from "./buyer-review";
+import { AgentWorkspace } from "./agent-workspace";
 import { ConvertEthereumFees } from "./conversion";
 import { DashboardActivity, DashboardOverview, routeAnchors } from "./dashboard";
 import { TreasuryDelivery } from "./delivery";
@@ -23,10 +23,8 @@ import { JarSettlement } from "./jar-settlement";
 import { MarketChart } from "./market-chart";
 import { useTreasuryOperations } from "./operations";
 import { OperationsCharts } from "./operations-charts";
-import { SettlementAgent } from "./settlement-agent";
 import type { SettlementPosition } from "../../lib/settlement-decision";
 import { RouteReview } from "./route-review";
-import { TreasuryAgent } from "./treasury-agent";
 import { TreasuryDetails } from "./treasury-design";
 import { TreasurySwap } from "./treasury-swap";
 import { SwapRunPanel, useSwapRun } from "./swap-run";
@@ -85,7 +83,6 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
   proof: TreasuryProof; sources: Source[]; savedAddresses: ReactNode; setupStatus: ReactNode;
 }) {
   const { anchor, view } = useWorkspaceLocation();
-  const treasurySelected = anchor === "treasury-agent-title";
   const [panes, animate] = useAnimate<HTMLDivElement>();
   const [revision, setRevision] = useState(0);
   const [feeNetwork, setFeeNetwork] = useState(0);
@@ -146,7 +143,7 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
     const entrance = animate(target, { opacity: [0.65, 1], transform: ["translateY(5px)", "translateY(0)"] },
       { duration: 0.2, ease: "easeOut" });
     return () => entrance.cancel();
-  }, [view, treasurySelected, activeRoute, panes, animate]);
+  }, [view, activeRoute, panes, animate]);
 
   function reviewPayout(decision: TreasuryDecision) {
     if (decision.delivery) {
@@ -215,31 +212,9 @@ export function DashboardWorkspace({ proof, sources, savedAddresses, setupStatus
     </section>
 
     <section className="desk-pane" id="agents" hidden={view !== "agents"}>
-      <PageTitle title="Agents">Inspect a decision or ask Rex about your treasury.</PageTitle>
-      <nav className="desk-agent-picks" aria-label="Choose an agent">
-        <a href="#agents" aria-current={anchor!=="buyer-review-title" && !treasurySelected ? "page" : undefined}>Settlement</a>
-        <a href="#buyer-review-title" aria-current={anchor==="buyer-review-title" ? "page" : undefined}><ShoppingBasket size={15} />Basket buyer</a>
-        <a href="#treasury-agent-title" aria-current={treasurySelected ? "page" : undefined}><Activity size={15} />Treasury agent</a>
-        <a href="#delivery"><ReceiptText size={15} />Delivery tracker</a>
-      </nav>
-      <div hidden={anchor==="buyer-review-title" || treasurySelected}>
-        <SettlementAgent key={proof.collector+proof.vault} owner={proof.collector} vault={proof.vault} claimable={data?.vault?.amount}
-          active={view==="agents" && anchor!=="buyer-review-title" && !treasurySelected}
-          chatAnchor={anchor==="operations-chat-title"} onReview={reviewSettlement} />
-      </div>
-      <div className="desk-agents-layout" hidden={anchor!=="buyer-review-title" && !treasurySelected}>
-        <article className="desk-agent-hero">
-          <div className="desk-rex-scene" aria-hidden="true" data-agent={treasurySelected ? "treasury" : "buyer"}><span /></div>
-          <div className="desk-agent-intro" hidden={treasurySelected} data-motion-target>
-            <BuyerReview owner={proof.collector} currentPrice={data?.snapshot?.total ?? null} refresh={revision} />
-            <a className="desk-inline-action" href="#basket-sale">Basket sale terms <ArrowRight size={14} /></a>
-          </div>
-          <div className="desk-agent-intro" hidden={!treasurySelected} data-motion-target>
-            <TreasuryAgent owner={proof.collector} refresh={revision}
-              canReview={canReviewClaim} onReview={reviewPayout} />
-          </div>
-        </article>
-      </div>
+      <AgentWorkspace key={proof.collector+proof.vault} owner={proof.collector} vault={proof.vault}
+        active={view==="agents"} anchor={anchor} data={data} revision={revision}
+        canReviewClaim={canReviewClaim} onReviewPayout={reviewPayout} onReviewSettlement={reviewSettlement}/>
     </section>
 
     <section className="desk-pane" id="activity" hidden={view !== "activity"}>

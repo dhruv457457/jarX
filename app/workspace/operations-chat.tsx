@@ -6,13 +6,15 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Address } from "viem";
 import type { ChatAnswer } from "../../lib/operations-chat";
 
-const prompts = ["Compare settlement routes", "Why is the buyer waiting?", "What can I claim?"];
+const prompts = ["What can I claim?", "Compare settlement routes", "Why is the buyer waiting?", "Show ETH prices"];
 
-export function OperationsChat({owner,vault,position,onDecision}:{owner:Address;vault:Address;position?:string;
-  onDecision:(position:string,decisionId?:string)=>void}) {
+type TimedAnswer = ChatAnswer & {answeredAt:number};
+
+export function OperationsChat({owner,vault,position,onDecision,onAnswer}:{owner:Address;vault:Address;position?:string;
+  onDecision:(position:string)=>void; onAnswer:(answer:TimedAnswer)=>void}) {
   const history = useRef<HTMLDivElement>(null);
   const inFlight = useRef<AbortController|null>(null);
-  const [messages,setMessages] = useState<{question:string;answer:ChatAnswer}[]>([]);
+  const [messages,setMessages] = useState<{question:string;answer:TimedAnswer}[]>([]);
   const [question,setQuestion] = useState("");
   const [pending,setPending] = useState("");
   const [error,setError] = useState("");
@@ -41,8 +43,10 @@ export function OperationsChat({owner,vault,position,onDecision}:{owner:Address;
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
       if (!controller.signal.aborted) {
-        try { sessionStorage.setItem(contextKey,JSON.stringify(result.answer.context)); } catch {}
-        setMessages(previous=>[...previous.slice(-19),{question:input,answer:result.answer}]);
+        const answer:TimedAnswer = result.answer;
+        try { sessionStorage.setItem(contextKey,JSON.stringify(answer.context)); } catch {}
+        setMessages(previous=>[...previous.slice(-19),{question:input,answer}]);
+        onAnswer(answer);
       }
     } catch (failure) {
       if (!controller.signal.aborted) {
@@ -66,14 +70,19 @@ export function OperationsChat({owner,vault,position,onDecision}:{owner:Address;
       <div><h2 id="operations-chat-title">Ask Rex</h2><small>Treasury assistant</small></div>
     </div>
     <div className="desk-chat-history" ref={history} role="log" aria-label="Treasury conversation">
-      {!messages.length && !pending && <p>What would you like to check?</p>}
       {messages.map(({question: asked, answer}, index)=><div key={index} className="operations-chat-turn">
         <p className="operations-question">{asked}</p>
         <div className="operations-answer"><p>{answer.text}</p>
-          {answer.source && <small className="operations-answer-source">{answer.source}
-            {answer.checkedAt ? " · " + new Date(answer.checkedAt).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}) : ""}</small>}
+          {answer.facts?.length ? <ul className="operations-answer-facts">{answer.facts.map(fact=><li key={fact.label}>
+            <span>{fact.label}</span><strong>{fact.value}</strong>
+          </li>)}</ul> : null}
+          <small className="operations-answer-source">{answer.source && answer.source+" · "}
+            <time dateTime={new Date(answer.checkedAt ?? answer.answeredAt).toISOString()}>
+              {new Date(answer.checkedAt ?? answer.answeredAt).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"})}
+            </time>
+          </small>
           {answer.links.map(link => <a key={link.href} className="treasury-link" href={link.href}
-            onClick={link.href==="#settlement-comparison" && answer.position ? ()=>onDecision(answer.position!,answer.decisionId) : undefined}
+            onClick={link.href==="#settlement-comparison" && answer.position ? ()=>onDecision(answer.position!) : undefined}
             target={link.href.startsWith("#") ? undefined : "_blank"} rel="noreferrer">{link.label} ↗</a>)}
         </div>
       </div>)}

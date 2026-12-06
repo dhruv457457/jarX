@@ -1,0 +1,90 @@
+.workspace { display: grid; gap: 20px; min-width: 0; }
+.header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.header h1 { margin: 0 0 4px; }
+.header p, .profile p, .feed p, .next p { margin: 0; color: var(--treasury-muted, #b9b1bf); }
+.status { display: inline-flex; align-items: center; gap: 7px; color: #c1dfcb; font-size: .8rem; }
+.status > span { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.status[data-error="true"] { color: #f0bd97; }
+.summary { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--treasury-rule); border-radius: 14px; background: var(--treasury-raised); }
+.summary > div { min-width: 0; display: grid; align-content: start; gap: 5px; padding: 16px 19px; }
+.summary > div + div { border-inline-start: 1px solid var(--treasury-rule); }
+.summary strong { font-size: clamp(1rem, 2.6vw, 1.5rem); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.summary :is(span, small), .chooser small, .feed time { color: var(--treasury-muted, #b9b1bf); }
+.workspace :is(.summary, .next, .specialist) a { display: inline-flex; gap: 6px; align-items: center; width: fit-content; color: #dbccf3; }
+.chooser { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; }
+.chooser a { min-width: 0; min-height: 70px; display: flex; align-items: center; gap: 8px; padding: 9px; border: 1px solid var(--treasury-rule); border-radius: 11px; color: inherit; text-decoration: none; }
+.chooser a:hover, .chooser a[aria-current="page"] { background: #24202b; border-color: #726386; }
+.chooser strong, .chooser small { display: block; line-height: 1.35; }
+.chooser strong { font-size: .82rem; }
+.chooser small { margin-top: 2px; font-size: .71rem; }
+.layout { display: grid; grid-template-columns: minmax(206px, .86fr) minmax(0, 2.9fr); gap: 16px; align-items: start; }
+.sidebar, .panel { display: grid; gap: 13px; min-width: 0; }
+.profile, .feed, .next, .specialist { border: 1px solid var(--treasury-rule); border-radius: 13px; padding: 16px; background: var(--treasury-raised); }
+.profile { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 8px 10px; align-items: center; animation: arrive 220ms ease-out both; }
+.profile p { grid-column: 1/-1; font-size: .84rem; line-height: 1.5; }
+.profile strong { font-size: 1.03rem; }
+@keyframes arrive { from { transform: translateX(8px); opacity: .65; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .profile { animation: none; } }
+.feed h2, .next h2, .specialist h2 { margin: 0 0 8px; font-size: 1rem; }
+.feed ol { list-style: none; padding: 0; margin: 0; }
+.feed li { display: grid; gap: 2px; border-top: 1px solid var(--treasury-rule); padding: 9px 0; }
+.feed li:last-child { padding-bottom: 0; }
+.feed a { color: #dbccf3; width: fit-content; font-size: .83rem; }
+.feed time { font-size: .7rem; font-variant-numeric: tabular-nums; }
+.feed p { font-size: .8rem; line-height: 1.45; }
+.next a, .specialist > a { margin-top: 10px; }
+.specialist > p { margin: 5px 0 10px; }
+.specialist dl { margin-block: 12px; }
+.specialist dl > div { display: flex; justify-content: space-between; gap: 8px; padding: 9px 0; border-top: 1px solid var(--treasury-rule); }
+.specialist dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.receiptLinks { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+
+.dinosaur { --scale: 36px; --body: #c9b4e9; --detail: #6d538b;
+  position: relative; flex: 0 0 var(--scale); display: block; width: var(--scale); height: var(--scale);
+  background: color-mix(in srgb, var(--body) 15%, #17161a); border-radius: 9px; }
+.profile > .dinosaur { --scale: 50px; }
+.dinosaur > span { position: absolute; inset: 4px; }
+.silhouette { background: var(--body); clip-path: polygon(7% 47%, 19% 47%, 19% 55%, 33% 55%, 33% 43%, 52% 43%, 52% 17%, 89% 17%, 89% 26%, 100% 26%, 100% 51%, 69% 51%, 69% 60%, 81% 60%, 81% 68%, 63% 68%, 63% 89%, 49% 89%, 49% 75%, 39% 75%, 39% 89%, 26% 89%, 26% 73%, 7% 62%); }
+.eye { background: #201d26; clip-path: polygon(72% 29%, 82% 29%, 82% 38%, 72% 38%); }
+.detail { background: var(--detail); clip-path: polygon(85% 42%, 100% 42%, 100% 48%, 85% 48%); }
+.dinosaur[data-agent="settlement"] { --body: #b5bfef; --detail: #7886c6; }
+.dinosaur[data-agent="settlement"] .silhouette { clip-path: polygon(5% 45%, 19% 51%, 27% 38%, 36% 50%, 46% 26%, 57% 45%, 65% 31%, 75% 49%, 90% 49%, 90% 56%, 100% 56%, 100% 69%, 77% 69%, 77% 87%, 65% 87%, 65% 76%, 44% 76%, 44% 87%, 31% 87%, 31% 75%, 15% 67%); }
+.dinosaur[data-agent="settlement"] .eye { transform: translate(12%, 27%); }
+.dinosaur[data-agent="prices"] { --body: #f4cca0; --detail: #a06b48; }
+.dinosaur[data-agent="prices"] .silhouette { clip-path: polygon(0% 57%, 23% 57%, 23% 50%, 45% 50%, 45% 43%, 58% 43%, 58% 27%, 68% 27%, 68% 19%, 87% 19%, 87% 28%, 98% 28%, 98% 43%, 78% 43%, 78% 61%, 62% 61%, 62% 73%, 74% 73%, 74% 82%, 55% 82%, 55% 71%, 45% 71%, 45% 87%, 34% 87%, 34% 72%, 12% 68%, 12% 63%, 0% 63%); }
+.dinosaur[data-agent="buyer"] { --body: #efb8c4; --detail: #9a5472; }
+.dinosaur[data-agent="buyer"] .silhouette { clip-path: polygon(0% 57%, 20% 57%, 20% 49%, 49% 49%, 49% 29%, 68% 29%, 68% 40%, 91% 28%, 91% 40%, 82% 49%, 100% 48%, 100% 65%, 76% 65%, 76% 88%, 63% 88%, 63% 76%, 42% 76%, 42% 88%, 29% 88%, 29% 74%, 13% 69%); }
+.dinosaur[data-agent="buyer"] .eye { transform: translate(-6%, 20%); }
+.dinosaur[data-agent="treasury"] { --body: #b0d5c4; --detail: #527d6b; }
+.dinosaur[data-agent="treasury"] .silhouette { clip-path: polygon(0% 52%, 13% 52%, 13% 64%, 24% 64%, 24% 49%, 34% 49%, 34% 38%, 61% 38%, 61% 49%, 72% 49%, 72% 58%, 91% 58%, 91% 63%, 100% 63%, 100% 75%, 77% 75%, 77% 87%, 64% 87%, 64% 78%, 36% 78%, 36% 87%, 24% 87%, 24% 77%, 7% 68%); }
+.dinosaur[data-agent="treasury"] .eye { transform: translate(11%, 32%); }
+.dinosaur[data-agent="delivery"] { --body: #add5e4; --detail: #6094b2; }
+.dinosaur[data-agent="delivery"] .silhouette { clip-path: polygon(2% 63%, 21% 63%, 21% 55%, 53% 55%, 53% 37%, 60% 37%, 60% 15%, 92% 15%, 92% 29%, 74% 29%, 74% 67%, 67% 67%, 67% 92%, 54% 92%, 54% 78%, 39% 78%, 39% 92%, 26% 92%, 26% 77%, 12% 72%); }
+.dinosaur[data-agent="delivery"] .eye { transform: translate(5%, -10%); }
+.dinosaur[data-agent]:not([data-agent="rex"]) .detail { clip-path: polygon(34% 61%, 49% 61%, 49% 68%, 34% 68%); }
+.dinosaur[data-agent="rex"] .detail { clip-path: polygon(54% 24%, 67% 24%, 67% 43%, 59% 43%, 59% 35%, 54% 35%); }
+
+.workspace :global(.desk-agent-prices) { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
+.workspace :global(.desk-agent-prices) button { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 3px 6px; align-items: center; text-align: left; min-width: 0; }
+.workspace :global(.desk-agent-prices) button[aria-pressed="true"] { border-color: #8f7ca6; }
+.workspace :global(.desk-agent-prices) button > span:last-child { grid-column: 2; font-variant-numeric: tabular-nums; }
+.workspace :global(.desk-agent-prices) small { display: block; font-size: .69rem; }
+.workspace :global(.operations-answer-facts) { padding: 0; margin: 8px 0; list-style: none; }
+.workspace :global(.operations-answer-facts) li { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-top: 1px solid var(--treasury-rule); font-size: .83rem; }
+.workspace :global(.operations-answer-facts) strong { text-align: right; font-variant-numeric: tabular-nums; }
+.workspace :global(.desk-chat-history:empty) { min-height: 0; padding: 0; }
+.workspace :global(.desk-chat-history:empty + .desk-chat-prompts) { padding-top: 14px; }
+@media (max-width: 1180px) { .chooser { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+@media (max-width: 700px) {
+  .layout { grid-template-columns: minmax(0,1fr); }
+  .sidebar { display: contents; }
+  .profile { grid-row: 1; }
+  .feed { grid-row: 3; }
+  .summary > div { padding: 10px; }
+}
+@media (max-width: 430px) {
+  .chooser { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .chooser a { min-height: 53px; }
+  .workspace :global(.desk-agent-prices) button { grid-template-columns: minmax(0,1fr); }
+  .workspace :global(.desk-agent-prices) button > span:last-child { grid-column: 1; }
+}
