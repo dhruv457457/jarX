@@ -6,9 +6,11 @@ import { feeAsset, swapVenue } from "./swap-types";
 import { compareSettlement, previewSettlementAmount } from "./settlement-coordinator";
 import { reviewableVaultCredit, settlementNetworks, settlementQuoteExpired, settlementReason, settlementState, type SettlementNetwork } from "./settlement-decision";
 import type { TreasuryProof } from "./treasury-types";
+import { managedOwnerEvidence } from "./managed-jar-store";
+import { managedJarSummary } from "./managed-jar-summary";
 import { deliveryHistory, reserveChatCall, settlementComparison } from "./workspace-store";
 
-const topics = ["summary","settlement","fees","basket","payout","delivery","market","unclear"] as const;
+const topics = ["summary","managed","settlement","fees","basket","payout","delivery","market","unclear"] as const;
 export type Topic = typeof topics[number];
 type ChatContext = {topic:Topic;network?:SettlementNetwork;position?:string;period?:number;asset?:MarketAsset;amount?:string};
 type Answer = { topic: Topic; text: string; links: {label:string; href:string}[]; facts?:{label:string;value:string}[] };
@@ -21,6 +23,7 @@ const marketAsset = (question:string) => /\beurc\b|\beuro coin\b/i.test(question
   : /\busdc\b|\busd coin\b/i.test(question) ? "USDC" : /\b(eth|ether|ethereum|weth)\b/i.test(question) ? "ETH" : undefined;
 
 const keywordTopics: [Topic, RegExp][] = [
+  ["managed",/\b(managed|auto[- ]?settl\w*|hold jar|flagged (?:tokens?|assets?)|(?:tokens?|assets?) are flagged|jar reports?|remaining cap)\b/i],
   ["summary",/\b(summary|overview|recap|report)\b|what (happened|changed)/i],
   ["delivery",/\b(receipt|status|arrive|attestation|minted|where)\b.*\b(delivery|transfer|bridge)\b|\b(delivery|transfer|bridge)\b.*\b(receipt|status|arrive|attestation|minted)\b|\bmy delivery\b/i],
   ["settlement",/\b(compare|settle|settlement|consolidate|convert|bridge|send|deliver|hold|worth)\b/i],
@@ -32,6 +35,7 @@ const keywordTopics: [Topic, RegExp][] = [
 
 const rexIntentPrompt = `You are Rex's read-only treasury request router. Classify the question into one tool:
 - settlement: compare net USDC, assess a route, or preview an amount.
+- managed: explain managed fee jar balances, settlement decisions, caps, flagged tokens, or receipts.
 - delivery: track an existing bridge or transaction.
 - basket: explain jar price, buyer margin, or a buyer decision.
 - payout: report claimable balance or evaluate a payout rule.
@@ -211,6 +215,11 @@ async function readAnswer(context:ChatContext,operations:Operations,owner?:Addre
         : `The ${asset} market feed is temporarily unavailable.`;
       return {topic,text,links:[{label:"Open token price charts",href:"#agent-prices"}]};
     }
+    case "managed": {
+      if (!owner) return {topic,text:"Reconnect your wallet to read the managed jar reports.",links:[{label:"Open managed jars",href:"#managed-jars-title"}]};
+      const summary = managedJarSummary(await managedOwnerEvidence(owner));
+      return {topic,text:summary.text,links:summary.links,facts:summary.facts};
+    }
     case "fees": {
       const receipts = operations.latest.flatMap(receipt=>{
         const venue = receipt && swapVenue(receipt.chain);
@@ -254,8 +263,10 @@ async function readAnswer(context:ChatContext,operations:Operations,owner?:Addre
     }
     case "summary": {
       const count = operations.fees.reduce((total,entry)=>total+entry.count,0);
-      return {topic,text:`${claimable} JarX recorded ${count} fee receipts in the last 30 UTC days.`,
-        links:[{label:"Open treasury activity",href:"#treasury-activity"}]};
+      const managed = owner ? await managedOwnerEvidence(owner).catch(()=>null) : null;
+      const jars = managed?.reports.length ? " "+managedJarSummary(managed).text : "";
+      return {topic,text:`${claimable} JarX recorded ${count} fee receipts in the last 30 UTC days.${jars}`,
+        links:[{label:"Open treasury activity",href:"#treasury-activity"},{label:"Open managed jars",href:"#managed-jars-title"}]};
     }
     default:
       return {topic,text:"Open the settlement comparison to check the latest routes.",links:[{label:"Open settlement comparison",href:"#settlement-comparison"}]};

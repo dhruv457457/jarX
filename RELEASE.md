@@ -55,7 +55,9 @@ The Ethereum Sepolia permission deployment and a public incoming delivery must b
 
 ## Managed Base fee jars
 
-The managed-jar backend needs a verified `managed-jar-factory-base-sepolia.json` manifest, a dedicated funded `JARX_MANAGED_OPERATOR_PRIVATE_KEY` and the current database migrations. It uses a distinct signer from the Base-to-Ethereum operator. The optional Compose profile is `managed-operator`. The public factory deployment and dashboard controls are still pending.
+Open **Agents → Treasury → Managed fee jars** to create both jars and set the settlement policy. The worker needs the verified factory manifest, a dedicated funded `JARX_MANAGED_OPERATOR_PRIVATE_KEY`, and the current database migrations. Use a distinct signer from the Base-to-Ethereum operator. The optional Compose profile is `managed-operator`.
+
+The public factory deployment and three separate 2 test USDC credits to the registered vault were verified on Base Sepolia. A combined public run recording both reports and checking for duplicate credits after a restart is still pending. [Factory deployment](https://sepolia.basescan.org/tx/0x8a88b27e6c5f7a59de58b6c04fd78ee77852dacb99228651f37e1a736227f6d8) · [Latest verified credit](https://sepolia.basescan.org/tx/0x31a85e1222eb4e127e1da6e09e71c8044ea57518e236a099c9c934a123690c40)
 
 After preparing the local contract fixtures and running `forge test --match-contract ManagedFeeJarFactoryTest`, use `npm run test:managed-worker` to exercise the worker against a disposable Base Sepolia chain and database. The test drops a signed transaction, restarts the worker, waits for the deadline to finalize with the nonce still unused, and verifies a single vault credit and both jar reports.
 

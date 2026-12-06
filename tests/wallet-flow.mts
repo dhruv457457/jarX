@@ -594,7 +594,13 @@ try {
   await page.getByRole("textbox",{name:"Ask about your treasury"}).fill("hi");
   await page.getByRole("button",{name:"Send",exact:true}).click();
   await expect(page.getByRole("region",{name:"Ask Rex"}).getByText("Hi. Want to check what you can claim or compare settlement routes?")).toBeVisible();
+  const rexChat = page.getByRole("region",{name:"Ask Rex"});
+  await rexChat.getByRole("textbox").fill("Which tokens are flagged?");
+  await rexChat.getByRole("button",{name:"Send"}).click();
+  await rexChat.getByRole("link",{name:/Open managed jars/}).click();
+  await expect(page.getByRole("heading",{name:"Managed fee jars"})).toBeVisible();
   await expect(page.getByRole("region",{name:"Crew activity"})).toContainText("Hi. Want to check");
+  await agentPicker.getByRole("link",{name:"Rex",exact:true}).click();
   await rexTools.getByRole("link",{name:"Settlement routes",exact:true}).click();
   await page.reload();
   await expect(page.getByRole("rowheader",{name:/Base Sepolia · Basket/})).toBeVisible({timeout:15_000});

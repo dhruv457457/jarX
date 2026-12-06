@@ -13,9 +13,10 @@ export async function GET(request:NextRequest) {
     const [{job},deployment]=await Promise.all([workspaceState(owner),managedDeployment()]);
     if (!job?.proof) return json({error:"Create a Base treasury first."},409);
     if (!deployment) return json({factory:null,portfolio:null,rule:null,reports:[],receipts:[]});
-    const {portfolio,rule}=await managedSnapshot(deployment,owner,job.proof);
+    const {portfolio,rule,block}=await managedSnapshot(deployment,owner,job.proof);
     return json({factory:deployment.factory,portfolio:portfolio?{...portfolio,createdBlock:String(portfolio.createdBlock)}:null,
       rule:{...rule,remaining:String(rule.remaining),minimum:String(rule.minimum),revision:String(rule.revision),sequence:String(rule.sequence)},
+      block:{number:String(block.number),timestamp:Number(block.timestamp)},
       reports:await managedReports(owner,deployment.factory),receipts:await managedReceipts(owner,deployment.factory)});
   } catch {return json({error:"Managed jar verification or reports are unavailable."},503);}
 }

@@ -20,6 +20,7 @@ const viewAnchors: Record<string, WorkspaceView> = {
   "jar-settlement-title": "basket-sale",
   "buyer-review-title": "agents",
   "treasury-agent-title": "agents",
+  "managed-jars-title": "agents",
   "operations-chat-title": "agents",
   "settlement-comparison": "agents",
   "agent-rex": "agents",

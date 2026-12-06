@@ -1,5 +1,6 @@
 import type {Address,Hex} from "viem";
 import type {ManagedJarReport,ManagedJarActionRecord} from "./managed-jar-types";
+import type {ManagedJarEvidence} from "./managed-jar-summary";
 import {database} from "./workspace-store";
 
 export type ManagedIntent = {owner:Address;factory:Address;jar:Address;vault:Address;hash:Hex;raw:Hex;nonce:number;
@@ -21,6 +22,13 @@ export async function saveManagedReports(owner:Address,factory:Address,reports:M
 export async function managedReceipts(owner:Address,factory:Address) {
   const {rows}=await database().query<{receipt:ManagedJarActionRecord}>(`SELECT receipt FROM jarx.managed_jar_receipts WHERE workspace_id=${scope} AND factory=$2 ORDER BY recorded_at DESC LIMIT 20`,[owner.toLowerCase(),factory.toLowerCase()]);
   return rows.map(row=>row.receipt);
+}
+export async function managedOwnerEvidence(owner:Address):Promise<ManagedJarEvidence> {
+  const [reports,receipts]=await Promise.all([
+    database().query<{report:ManagedJarReport}>(`SELECT report FROM jarx.managed_jar_reports WHERE workspace_id=${scope} ORDER BY checked_at DESC`,[owner.toLowerCase()]),
+    database().query<{receipt:ManagedJarActionRecord}>(`SELECT receipt FROM jarx.managed_jar_receipts WHERE workspace_id=${scope} ORDER BY recorded_at DESC LIMIT 20`,[owner.toLowerCase()]),
+  ]);
+  return {reports:reports.rows.map(row=>row.report),receipts:receipts.rows.map(row=>row.receipt)};
 }
 export async function managedDepositEvidence(owner:Address,jar:Address) {
   const args=[owner.toLowerCase(),jar.toLowerCase()];

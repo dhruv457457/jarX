@@ -12,6 +12,7 @@
     "contracts:prepare": "node scripts/prepare-contracts.mjs",
     "deploy:base": "node --env-file=.env.local scripts/deploy-base.mjs",
     "deploy:delivery": "node --env-file=.env.local --import tsx scripts/deploy-delivery-permission.mts",
+    "deploy:managed": "node --env-file=.env.local --import tsx scripts/deploy-managed-jar.mts",
     "test:storage": "tsx tests/workspace-storage.mts",
     "test:setup": "tsx tests/treasury-setup.mts",
     "test:wallet": "tsx tests/wallet-flow.mts",

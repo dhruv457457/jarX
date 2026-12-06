@@ -11,6 +11,7 @@ import type { TreasuryDecision } from "../../lib/treasury-policy";
 import { AgentCrew, crew, type CrewMember } from "./agent-crew";
 import { DeliveryAuthorization } from "./delivery-permission";
 import { BuyerReview } from "./buyer-review";
+import { ManagedJars } from "./managed-jars";
 import { MarketChart } from "./market-chart";
 import { OperationsChat } from "./operations-chat";
 import { SettlementAgent, useSettlementAgent } from "./settlement-agent";
@@ -32,7 +33,8 @@ export function AgentWorkspace({owner,vault,active,anchor,data,revision,canRevie
   onReviewSettlement:(position:SettlementPosition)=>void;
   onChecked:()=>void;
 }) {
-  const member = (Object.keys(crew) as CrewMember[]).find(key=>crew[key].anchor===anchor) ?? "rex";
+  const member = anchor==="managed-jars-title" ? "treasury"
+    : (Object.keys(crew) as CrewMember[]).find(key=>crew[key].anchor===anchor) ?? "rex";
   const view = rexViews.find(item=>item.anchor===anchor)?.id ?? "rex";
   const state = useSettlementAgent(owner,active);
   const [selection,setSelection] = useState<string>();
@@ -120,7 +122,7 @@ export function AgentWorkspace({owner,vault,active,anchor,data,revision,canRevie
             <a href={review.action.href}>{review.action.label} <ArrowRight size={14}/></a>
             {review.reports.length>0 && <details>
               <summary>Checks used in this review</summary>
-              <ul>{review.reports.map(report=><li key={report.worker}><strong>{crew[report.worker].name}</strong> {report.text}</li>)}</ul>
+              <ul>{review.reports.map(report=><li key={report.worker+":"+report.text}><strong>{crew[report.worker].name}</strong> {report.text}</li>)}</ul>
             </details>}
             {review.unavailable.length>0 && <p>Unavailable checks · {review.unavailable.join(", ")}</p>}
           </> : <p>Rex checks your routes, payout rule, basket, and any pending delivery, then suggests a next step.</p>}
@@ -153,6 +155,7 @@ export function AgentWorkspace({owner,vault,active,anchor,data,revision,canRevie
         </div>}
         {active && member==="treasury" && <div className={styles.specialist}>
           <TreasuryAgent owner={owner} refresh={revision} canReview={canReviewClaim} onReview={onReviewPayout}/>
+          <ManagedJars owner={owner} active={active && member==="treasury"}/>
           <DeliveryAuthorization owner={owner}/>
         </div>}
         {member==="delivery" && <section id="agent-delivery" className={styles.specialist} aria-labelledby="agent-delivery-title">

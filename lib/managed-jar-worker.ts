@@ -29,28 +29,34 @@ async function canRetireDroppedIntent({client,operator}:ManagedDeployment,intent
 
 async function indexJar(deployment:ManagedDeployment,owner:Address,jar:Address,created:bigint,head:bigint) {
   const {client}=deployment;
-  const previous=await feeCheckpoint(owner,baseTestId,jar);
-  const next=previous===undefined ? created : BigInt(previous);
+  const checkpoint=await feeCheckpoint(owner,baseTestId,jar);
+  let next=checkpoint===undefined ? created : BigInt(checkpoint);
   const safe=head-8n;
-  if (next>safe) return {indexedThrough:previous===undefined ? null : String(next-1n),scanComplete:previous!==undefined && next>safe};
-  const from=next-8n>created ? next-8n : created;
-  let through=next+127n<safe ? next+127n : safe;
-  for (;;) {
-    try {
-      const anchor=await client.getBlock({blockNumber:through});
-      // Small windows allow RPCs with limited log ranges to serve this scan.
-      const logs=await client.getLogs({event:transfer,args:{to:jar},fromBlock:from,toBlock:through,strict:true});
-      if ((await client.getBlock({blockNumber:through})).hash!==anchor.hash) throw new Error("Fee scan changed.");
-      await saveFeeWindow(owner,baseTestId,jar,previous,from,through,logs.filter(log=>!log.removed && log.args.value>0n).map(log=>({
-        hash:log.transactionHash,index:log.logIndex,block:String(log.blockNumber),blockHash:log.blockHash,token:log.address,amount:String(log.args.value),
-      })));
-      const saved=await feeCheckpoint(owner,baseTestId,jar);
-      return {indexedThrough:saved===undefined ? null : String(BigInt(saved)-1n),scanComplete:saved!==undefined && BigInt(saved)>safe};
-    } catch(error) {
-      if (through===next) throw error;
-      through=next+(through-next)/2n;
+  if (next>safe) return {indexedThrough:checkpoint===undefined ? null : String(next-1n),scanComplete:checkpoint!==undefined && next>safe};
+  // Catch up several bounded windows per check so public-chain gaps do not hide deposits.
+  for (let window=0;window<64 && next<=safe;window++) {
+    const previous=checkpoint===undefined && window===0 ? undefined : String(next);
+    const from=next-8n>created ? next-8n : created;
+    let through=next+127n<safe ? next+127n : safe;
+    for (;;) {
+      try {
+        const anchor=await client.getBlock({blockNumber:through});
+        // Small windows allow RPCs with limited log ranges to serve this scan.
+        const logs=await client.getLogs({event:transfer,args:{to:jar},fromBlock:from,toBlock:through,strict:true});
+        if ((await client.getBlock({blockNumber:through})).hash!==anchor.hash) throw new Error("Fee scan changed.");
+        await saveFeeWindow(owner,baseTestId,jar,previous,from,through,logs.filter(log=>!log.removed && log.args.value>0n).map(log=>({
+          hash:log.transactionHash,index:log.logIndex,block:String(log.blockNumber),blockHash:log.blockHash,token:log.address,amount:String(log.args.value),
+        })));
+        next=through+1n;
+        break;
+      } catch(error) {
+        if (through===next) throw error;
+        through=next+(through-next)/2n;
+      }
     }
   }
+  const saved=await feeCheckpoint(owner,baseTestId,jar);
+  return {indexedThrough:saved===undefined ? null : String(BigInt(saved)-1n),scanComplete:saved!==undefined && BigInt(saved)>safe};
 }
 
 export async function checkManagedOwner(deployment:ManagedDeployment,proof:TreasuryProof,account:PrivateKeyAccount) {
